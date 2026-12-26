@@ -1,0 +1,31 @@
+# Build
+.gradle/
+build/
+*/build/
+.kotlin/
+captures/
+*.apk
+*.aab
+# IDE
+.idea/
+*.iml
+.DS_Store
+local.properties
+# Secrets — never commit
+local.test.properties
+keystore.properties
+*.jks
+*.keystore
+# Agent scratch and planning notes (kept on the maintainer's machine only)
+.superpowers/
+docs/superpowers/
+
+# Local signing credentials and provider configuration
+*.p12
+*.pkcs12
+*.key
+*.pem
+.env
+.env.*
+signing/
+tools/fixture/
