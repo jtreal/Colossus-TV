@@ -1,6 +1,6 @@
 # Colossus TV privacy
 
-Updated 26 December 2026 for Colossus TV 1.3.0.
+Updated 26 December 2026 for Colossus TV 1.3.1.
 
 ## Playlists and viewing
 

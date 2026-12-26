@@ -77,7 +77,7 @@ internal fun ProxyForm(value: ProxySettings, compact: Boolean, save: (ProxySetti
             }
         }
         Copy(when(mode) {
-            RouteMode.DIRECT -> "Connect to the eight built-in providers directly. Save an optional proxy here for manual retries."
+            RouteMode.DIRECT -> "Connect to the built-in providers directly. Save an optional proxy here for manual retries."
             RouteMode.AUTO -> "Try a direct connection first. Retry a connection failure or HTTP 502–504 once through your proxy."
             RouteMode.MANUAL -> "Use only your proxy for the built-in providers. If it fails, requests stop."
         },16,colour=Mist,lines=4)

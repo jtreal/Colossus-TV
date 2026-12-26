@@ -3,7 +3,6 @@ package app.tiviate.ui.demand
 
 import android.content.Context
 import eu.kanade.tachiyomi.animeextension.en.animeheaven.AnimeHeaven
-import eu.kanade.tachiyomi.animeextension.en.animetake.AnimeTake
 import eu.kanade.tachiyomi.animeextension.en.asiaflix.AsiaFlix
 import eu.kanade.tachiyomi.animeextension.en.fboxtv.Fboxtv
 import eu.kanade.tachiyomi.animeextension.en.kickassanime.KickAssAnime
@@ -28,7 +27,6 @@ internal val providers = listOf(
     Provider("wcosub","WcoAnimeSub","Subtitled anime","https://www.wcoanimesub.tv") { object : WcoAnimeSub() {} },
     Provider("wcodub","WcoAnimeDub","Dubbed anime","https://www.wcoanimedub.tv") { object : WcoAnimeDub() {} },
     Provider("animeheaven","AnimeHeaven","Anime","https://animeheaven.me") { object : AnimeHeaven() {} },
-    Provider("animetake","AnimeTake","Anime & donghua","https://animetake.tv") { object : AnimeTake() {} },
     Provider("wcostream","WCOStream","Cartoons & anime","https://www.wcostream.tv") { object : WCOStream() {} },
     Provider("fboxtv","FboxTV","TV series & films","https://fboxtv.bz") { object : Fboxtv() {} },
     Provider("asiaflix","AsiaFlix","Asian dramas","https://asiaflix.net") { object : AsiaFlix() {} },
@@ -84,7 +82,7 @@ internal class ProviderSession(private val context: Context, private val http: O
                     if (host.videoList != null) videos(host.videoList, parent)
                     else listOf(Title(host.hosterName.ifBlank { "Play episode" },"server",host.hosterUrl,
                         parent.name,parent.image,host.internalData))
-                }.filterNot { source.id == "animetake" && it.name.contains("filemoon", true) }
+                }
                     .ifEmpty { throw Problem("No supported player was returned for this episode. Try another episode or provider.") }
             }
             "server" -> {
