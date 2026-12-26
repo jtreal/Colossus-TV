@@ -12,7 +12,10 @@ sealed interface Screen {
     data object Home : Screen
     data object OnlineSources : Screen
     /** Adds a playlist, or edits the one with [editId]. */
-    data class AddPlaylist(val type: PlaylistType, val editId: Long? = null) : Screen
+    data class AddPlaylist(val type: PlaylistType, val editId: Long? = null) : Screen {
+        // Owned by this back-stack entry. Never serialise credentials or include them in toString().
+        internal val draft = app.tiviate.ui.welcome.PlaylistDraft()
+    }
     /** [isEdit]: reloading a playlist the viewer edited (it must never be deleted from here). */
     data class Syncing(val playlistId: Long, val isEdit: Boolean = false) : Screen
     data object Player : Screen
@@ -54,6 +57,7 @@ sealed interface Screen {
 
 /** A tiny back stack; screens are cheap to recreate and state that must survive lives in view models/DB. */
 class Navigator(initial: Screen) {
+    internal var onlineTarget: app.tiviate.ui.demand.Title? = null
     private val stack = mutableStateListOf(initial)
 
     val current: Screen get() = stack.last()

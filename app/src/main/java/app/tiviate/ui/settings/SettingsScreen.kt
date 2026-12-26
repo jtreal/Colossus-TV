@@ -2738,6 +2738,15 @@ private fun UpdateRows() {
     val settings by graph.settings.settings.collectAsStateWithLifecycle(graph.settings.latest)
     var checking by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
+    val alertContext=androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var alerts by remember {mutableStateOf(app.tiviate.data.update.ReleaseAlerts.enabled(alertContext))}
+    fun configureAlerts(on:Boolean) {
+        app.tiviate.data.update.ReleaseAlerts.configure(alertContext,on)
+        alerts=on
+    }
+    val alertsPermission=androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok-> configureAlerts(ok) }
     NavRow(if (checking) "Checking GitHub…" else t("Check for updates"), {
             if (checking) return@NavRow
             checking = true
@@ -2757,9 +2766,14 @@ private fun UpdateRows() {
         }, tag = "about_check_updates", caption = result ?: "Latest stable release from jtreal/Colossus-TV on GitHub")
     ToggleRow(t("Check for updates automatically"), settings.checkUpdates, {
         scope.launch {
+            if (settings.checkUpdates) configureAlerts(false)
             graph.settings.update { it.copy(checkUpdates = !it.checkUpdates, lastUpdateCheck = 0L) }
         }
     }, tag = "setting_check_updates", caption = "Check at launch up to once a day. Choose Install to download the update.")
+    if(settings.checkUpdates) ToggleRow("Background update notifications",alerts,{
+        if(!alerts && android.os.Build.VERSION.SDK_INT>=33) alertsPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else configureAlerts(!alerts)
+    },tag="setting_update_alerts",caption="Check daily and show release notes in a notification. Installation always requires confirmation.")
     ToggleRow(t("Show what's new after an update"), settings.whatsNew, { scope.launch { graph.settings.update { it.copy(whatsNew = !it.whatsNew) } } }, tag = "setting_whats_new", caption = t("A few lines about the new version, once, the first time it opens."))
 
 }

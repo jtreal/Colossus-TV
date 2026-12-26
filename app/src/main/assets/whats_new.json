@@ -1,4 +1,10 @@
 {
+  "1.4.0": [
+    {"title": "Easier setup", "text": "On Demand and Online Sources have separate buttons. If a playlist fails, use Change details to correct the form without typing everything again."},
+    {"title": "Offline viewing", "text": "Download films, episodes and seasons from Jellyfin or files offered by a catalogue. Manage transfers in Online Sources → Downloads. Wi-Fi only is on by default."},
+    {"title": "Pick up where you left off", "text": "Search your online sources, continue watching and see recent Jellyfin additions. Choose audio, subtitles, next episode and optional progress sync in Options."},
+    {"title": "Faster browsing", "text": "Return to your place in a catalogue, load large libraries in pages and try low-memory mode. Enable background update notifications in About."}
+  ],
   "1.3.1": [
     {"title": "Online Sources", "text": "Seven built-in sources remain after playback checks. AnimeTake has been removed because it refused requests for episodes."},
     {"title": "Finding a working stream", "text": "Try Latest in WcoAnimeSub or WcoAnimeDub. In FboxTV, use Play above the picture if the embedded player stays paused."}

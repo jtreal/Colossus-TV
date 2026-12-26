@@ -43,6 +43,12 @@ fun SyncingScreen(playlistId: Long, isEdit: Boolean = false) {
     var failure by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
 
+    fun correct() {
+        if ((nav.current as? Screen.Syncing)?.playlistId != playlistId) return
+        if (!isEdit) graph.appScope.launch { graph.playlists.delete(playlistId) }
+        nav.back()
+    }
+    androidx.activity.compose.BackHandler(enabled = failure != null) { correct() }
     val form = app.tiviate.ui.LocalFormFactor.current
     val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
     LaunchedEffect(attempt) {
@@ -83,11 +89,7 @@ fun SyncingScreen(playlistId: Long, isEdit: Boolean = false) {
             Text(f, style = TextStyle(color = Tokens.Danger, fontSize = Tokens.BodySize), modifier = Modifier.padding(top = 10.dp, bottom = 24.dp).testTag("sync_error"))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 ActionButton(t("Try again"), onClick = { attempt++ }, primary = true)
-                ActionButton(t("Change details"), onClick = {
-                    // Only a playlist just being added is removed; an edited one keeps its channels and set-up.
-                    if (!isEdit) graph.appScope.launch { graph.playlists.delete(playlistId) }
-                    nav.back()
-                })
+                ActionButton(t("Change details"), onClick = ::correct)
             }
         }
     }

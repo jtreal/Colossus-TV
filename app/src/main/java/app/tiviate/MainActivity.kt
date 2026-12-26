@@ -236,6 +236,7 @@ class TiviateActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        app.tiviate.data.update.ReleaseAlerts.review(applicationContext)
         app.tiviate.player.ExternalPlayer.handedOff = false
         if (playingInBackground) {
             playingInBackground = false

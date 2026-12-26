@@ -1,6 +1,6 @@
 # Colossus TV privacy
 
-Updated 26 December 2026 for Colossus TV 1.3.1.
+Updated 26 December 2026 for Colossus TV 1.4.0.
 
 ## Playlists and viewing
 
@@ -20,13 +20,17 @@ Your source addresses, bookmarks and Jellyfin session tokens are stored locally 
 
 Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The Online Sources library is local to the installation and shared between adult profiles.
 
+**Search all** sends your submitted query to enabled online services that support remote search. Sources with local filtering receive catalogue requests. Opening Home or Online Sources can request recent titles from connected Jellyfin servers. Browsing can cache public artwork on disk and keeps authenticated Jellyfin artwork in memory. The optional fallback setting can contact another listed video server for the same episode.
+
+Playback history and the download index use device-key encryption. They are separate by profile. The app saves video and subtitle files in its private storage without additional media encryption. Downloads may continue in the background. Removing a source deletes its downloads and history across profiles. If enabled, Jellyfin progress sync sends item identifiers, position and playback state during online playback. It uses the same connected account for every profile. Offline progress stays local.
+
 Choosing a built-in provider sends the requests you make, including searches, to that provider and its associated hosts. Embedded playback can load third-party JavaScript and web content, which can use WebView cookies and storage. Colossus TV does not import another app’s sessions or extensions.
 
 Proxying is off by default. The proxy address and optional credentials are encrypted with the local source settings. Automatic mode contacts the destination directly before trying your proxy on supported errors. Manual mode starts with the proxy. Jellyfin is excluded unless you enable **Include Jellyfin**. A proxy operator can see your network address, destinations and unencrypted traffic. HTTP proxy credentials can be exposed on the connection to the proxy even when the destination uses HTTPS. Use only a trusted proxy and network. Choose **Clear proxy** and then **Save settings** to forget the proxy.
 
 ## Updates
 
-A manual update check contacts the public GitHub API for jtreal/Colossus-TV. If enabled, automatic checks happen when the app opens, at most once a day. GitHub can see network details such as the IP address and app user agent. Selecting Install downloads a release from GitHub and its asset servers. The app passes the verified APK to Android for confirmation. The app sends no playlist or viewing details to check for updates.
+A manual update check contacts the public GitHub API for jtreal/Colossus-TV. If enabled, automatic checks happen when the app opens, at most once a day. Separately enabled background notifications schedule a daily check and can show public release notes on the lock screen. GitHub can see network details such as the IP address and app user agent. Selecting Install downloads a release from GitHub and its asset servers. The app passes the verified APK to Android for confirmation. The app sends no playlist or viewing details to check for updates.
 
 ## Optional services
 

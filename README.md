@@ -2,23 +2,25 @@
 
 Colossus TV is an Android IPTV player for phones, tablets and TV screens. Home shows what is live now with programme artwork, channel logos and time remaining. Browse favourites, jump back into recent channels or open the three-hour tablet guide for a full schedule.
 
-[Download the signed universal APK](https://github.com/jtreal/Colossus-TV/releases/download/v1.3.1/Colossus-TV-1.3.1-universal.apk) · [Example repository](docs/example/repository.json) · [Privacy](PRIVACY.md)
+[Download the signed universal APK](https://github.com/jtreal/Colossus-TV/releases/download/v1.4.0/Colossus-TV-1.4.0-universal.apk) · [Example repository](docs/example/repository.json) · [Privacy](PRIVACY.md)
 
 ## Supported devices
 
-Install **Colossus-TV-1.3.1-universal.apk** on Android 7.0 (API 24) or later. It includes 32-bit and 64-bit ARM and Intel libraries. Android selects the right ones during installation. Existing users can install over the previous signed release to keep their data.
+Install **Colossus-TV-1.4.0-universal.apk** on Android 7.0 (API 24) or later. It includes 32-bit and 64-bit ARM and Intel libraries. Android selects the right ones during installation. Existing users can install over the previous signed release to keep their data.
 
 - **Android TV and Google TV** use the TV launcher and remote navigation. This includes compatible boxes and sticks such as the [MECOOL KD3](https://www.mecool.com/products/mecool-kd3-android-tv-stick). Use the directional pad to highlight an item, OK to open it and Back to return.
 - **Fire TV** devices running Android-based [Fire OS 6 or later](https://developer.amazon.com/docs/fire-tv/fire-os-overview) meet the Android version requirement. Check the [device model](https://developer.amazon.com/docs/device-specs/device-specifications-fire-tv-streaming-media-player) and whether it allows sideloading. Fire OS 5 and Amazon [Vega OS](https://developer.amazon.com/apps-and-games/blogs/2026/10/port-your-tv-app-to-react-native-with-adbt) are incompatible.
 - **Android phones and tablets** retain touch controls. Landscape tablets get the wide Home and guide layouts.
 
-Playback depends on the device, codec and source. The 1.3.1 package was checked for all four architectures. See the [display and navigation checks](docs/1.3.0-tests.md). Physical Fire TV and KD3 devices have not been tested.
+Playback depends on the device, codec and source. The 1.4.0 package was checked for all four architectures. See the [1.4.0 checks](docs/1.4.0-tests.md) and the [display and navigation checks](docs/1.3.0-tests.md). Physical Fire TV and KD3 devices have not been tested.
 
 ## On Demand and Live TV
 
 Add an IPTV subscription using **Xtream Codes**, **M3U link**, **Playlist file** or **Stalker portal**. Use **Live TV** for channels and **On Demand** for your provider’s films and TV series. The available titles depend on your subscription. If you already use an M3U playlist, refresh it once after updating.
 
 For a plain HTTP(S) M3U playlist, the importer looks for movie and series tags, paths such as `/movie/` and `/series/`, video files, category names and episode markers such as `S02E04`. Entries that require special per-stream headers, catch-up handling or DRM stay in the channel player. Xtream panel links use the provider’s library API.
+
+If the playlist fails to load, choose **Change details** or press Back to correct the form. The draft lasts for that setup attempt. Leaving the form or restarting the app discards it.
 
 On tablets the arrow in the upper left steps back one level. Tap a playing video to reveal its controls. The remote’s Back key still works.
 
@@ -27,12 +29,29 @@ On tablets the arrow in the upper left steps back one level. Tap a playing video
 Choose **Online Sources** from setup or Home. This is where earlier versions kept Jellyfin, custom sources and **My library** under On demand. You can use these independently of an IPTV subscription.
 
 - Browse KickAssAnime, WcoAnimeSub, WcoAnimeDub, AnimeHeaven, WCOStream, FboxTV and AsiaFlix. Select a title, episode and available server. Audio, subtitle and quality options vary by title. KickAssAnime supports a Japanese or English preference.
-- Choose **Latest** in WcoAnimeSub and WcoAnimeDub. Text queries in these two sources currently return home page results. Some titles require a provider subscription. If a server fails, go back and try another. See the [tablet playback checks](docs/online-playback.md).
+- Choose **Latest** in WcoAnimeSub and WcoAnimeDub. Text queries in these two sources currently return home page results. Some titles require a provider subscription. The player can try another server for the same episode when alternatives are available. See the [tablet playback checks](docs/online-playback.md).
 - The seven integrations are built from a [subset of open source code](app/src/providers/NOTICE). They do not require an external app. Only watch content you have permission to access. Providers may require a subscription, change their sites, restrict availability or offer unsupported video hosts. FboxTV uses a foreground Android WebView for embedded playback.
-- **Add Jellyfin** signs in to your own server. Enter its base address, including any path prefix, and your account details on the device. Browse video libraries and folders, then select a title for direct playback. Files must be playable by the Android player. This version has no server-side transcoding negotiation or Jellyfin watch-state sync.
-- **Add repository** accepts a Colossus source directory. After inspecting the list, select each source to add it. Reopen a multi-source repository to discover changes. Disable a source to hide its bookmarks and enable it to show them again. Removing a source also removes its bookmarks.
+- **Add Jellyfin** signs in to your own server. Enter its base address, including any path prefix, and your account details on the device. Browse video libraries and folders, then select a title for direct playback. Files must be playable by the Android player. Enable progress sync in **Viewing options** to report online playback to Jellyfin. Direct playback requires a compatible file and codec.
+- **Add repository** accepts a Colossus source directory. After inspecting the list, select each source to add it. Reopen a multi-source repository to discover changes. Disable a source to hide its bookmarks and enable it to show them again. Removing a source deletes its bookmarks, downloads and local playback history across profiles.
 - **Add catalogue or add-on** accepts an on-demand M3U URL, a JSON catalogue or a Stremio-style HTTP manifest. For HTTP add-ons, the add-on must supply both a catalogue and playable direct HTTP(S) streams. The app does not execute Android extension APKs or handle torrents, external players or DRM in this section.
 - Tap the bookmark beside a title to save it in **My library**. For custom sources, search filters the current page. Back steps out of playback, a folder or the current source.
+
+### Finding and watching a title
+
+- **Search all** searches enabled online sources. Results arrive as sources respond. WcoAnimeSub and WcoAnimeDub filter popular and recent listings. Custom catalogues filter their top level. This search excludes IPTV. Provider status describes the most recent browse request.
+- **Continue watching** remembers native playback separately for each profile. **Recently added** lists Jellyfin films and episodes. Both appear in Online Sources and on the wide Home screen when available. Set a PIN under **Settings → Parental control**, then choose protected profiles in **Settings → Profiles**.
+- Open **Viewing options** to select audio and subtitle preferences, set an adaptive quality limit, or show codec, resolution and bitrate when available. The next episode countdown requires another episode in the current list. Skip controls require Jellyfin intro or credits markers. Embedded web players use their own controls and history.
+- The app keeps your grid position during a visit and briefly caches catalogue pages. **Refresh** requests a new listing. Low-memory mode limits artwork memory, parallel searches and page size. Jellyfin loads up to 72 items per page, or 36 in low-memory mode.
+
+### Offline viewing
+
+Choose **Download** beside a Jellyfin film or episode, or **Download season** on a season page. The server must allow downloading the original file. Embedded tracks stay in the file. Where available the app also saves an external WebVTT subtitle in the selected language.
+
+In **Online Sources → Downloads**, pause, resume, retry, play or delete a file. Resume continues partway through when the server supports byte ranges and supplies a file validator. Otherwise the download can restart. **Viewing options** defaults to Wi-Fi only, an 8 GB allowance shared by all profiles and no automatic deletion. Lowering the allowance leaves existing files in place. Optional automatic deletion runs when playback finishes.
+
+Custom JSON catalogues can explicitly offer a file by adding `"download": true` to a playable item or list editions using `"downloads": [{"quality":"720p","url":"film.mp4","subtitle":"film.vtt"}]`. Only enable this for files you may distribute. The built-in web providers are streaming only.
+
+### Adding a catalogue
 
 Try this directory of freely available Blender Foundation films, with links and attribution from the bundled demo. Hosting and availability are controlled by the original sites.
 
@@ -54,9 +73,9 @@ This covers the seven built-in sources. **Include Jellyfin** is optional. IPTV, 
 
 ## Updates
 
-Automatic checks default to off. On the landscape setup screen choose **Updates**, or go to **Settings → About**. Choose **Check for updates** for a one-off check or enable **Check for updates automatically** for launch checks at most once a day. Select **Install** to download the APK and open the Android installer. **Later** skips the offered version during automatic checks. Android may ask for permission to install updates from Colossus TV.
+Automatic checks default to off. On the landscape setup screen choose **Updates**, or go to **Settings → About**. Choose **Check for updates** for a one-off check or enable **Check for updates automatically** for launch checks at most once a day. With automatic checks on, **Background update notifications** can also show release notes when the app is closed. Select **Install** to download the APK and open the Android installer. **Later** skips the offered version during automatic checks. Android may ask for permission to install updates from Colossus TV.
 
-Maintainers should increase both Android version fields and sign with the original release key. Publish a stable GitHub release with a tag such as `v1.3.1` and asset `Colossus-TV-1.3.1-universal.apk`. To keep 1.1.0 clients working, also upload a byte-identical copy named `Colossus-TV-1.3.1-arm64.apk` for that version’s updater. Match both filenames to the new tag on subsequent releases. The updater checks the asset path, size and GitHub SHA-256 digest, then verifies the package ID, version name, increased version code and signing certificate against the installed app. Debug and test builds omit this installer flow.
+Maintainers should increase both Android version fields and sign with the original release key. Publish a stable GitHub release with a tag such as `v1.4.0` and asset `Colossus-TV-1.4.0-universal.apk`. To keep 1.1.0 clients working, also upload a byte-identical copy named `Colossus-TV-1.4.0-arm64.apk` for that version’s updater. Match both filenames to the new tag on subsequent releases. The updater checks the asset path, size and GitHub SHA-256 digest, then verifies the package ID, version name, increased version code and signing certificate against the installed app. Debug and test builds omit this installer flow.
 
 ## Start watching
 
@@ -99,6 +118,6 @@ On the device, open the test build and add `http://127.0.0.1:18973/list.m3u` as 
 
 ## Project and licence
 
-Colossus TV 1.3.1 is an independent modification of [Tiviate v0.9.28](https://github.com/Amitk2108/tiviate/tree/v0.9.28) by Amit Kumar and the Tiviate contributors. Changes dated 26 December 2026 include a new package and visual identity, an artwork-led Home screen, tablet setup, a landscape guide with touch navigation, and a separate test build. The Kotlin namespace and database schemas retain upstream names. The production updater uses this repository only. The shared upstream sync-code relay and direct developer reporting remain disabled.
+Colossus TV 1.4.0 is an independent modification of [Tiviate v0.9.28](https://github.com/Amitk2108/tiviate/tree/v0.9.28) by Amit Kumar and the Tiviate contributors. Changes dated 26 December 2026 include a new package and visual identity, an artwork-led Home screen, tablet setup, a landscape guide with touch navigation, and a separate test build. The Kotlin namespace and database schemas retain upstream names. The production updater uses this repository only. The shared upstream sync-code relay and direct developer reporting remain disabled.
 
 The project is distributed under the [GNU General Public License v3](LICENSE). See [NOTICE](NOTICE) for attribution and [PRIVACY.md](PRIVACY.md) for data handling. Colossus TV is independent of TiviMate and IPTV providers.

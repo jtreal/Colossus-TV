@@ -263,6 +263,7 @@ internal fun GlassHome() {
                             }
                         }
                     }
+                    if (!kids) app.tiviate.ui.demand.HomeOnline(s.activeProfileId ?: 0,edge)
                     Spacer(Modifier.height(34.dp))
                 }
             }

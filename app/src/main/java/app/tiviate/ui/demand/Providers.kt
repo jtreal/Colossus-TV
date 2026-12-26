@@ -67,7 +67,7 @@ internal class ProviderSession(private val context: Context, private val http: O
                 val eps = src.fetchAnimeUpdate(show, emptyList(), fetchDetails = false, fetchEpisodes = true).episodes
                 eps.map { ep ->
                     val info = listOfNotNull(ep.scanlator?.takeIf { it.isNotBlank() }, parent.name).joinToString(" · ")
-                    Title(ep.name.ifBlank { parent.name }, "episode", ep.url, info, parent.image, ep.scanlator.orEmpty())
+                    Title(ep.name.ifBlank { parent.name }, "episode", ep.url, info, parent.image, ep.scanlator.orEmpty(),order=ep.episode_number.toInt(),display=info+" · "+ep.name)
                 }
             }
             "episode" -> {

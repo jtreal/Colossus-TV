@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -127,8 +128,16 @@ fun WelcomeScreen() {
         return
     }
     val actions: @Composable () -> Unit = {
-        ActionButton("On Demand", { nav.push(Screen.Library) }, tag = "on_demand", icon = Icons.Rounded.Movie)
-        ActionButton("Online Sources", { nav.push(Screen.OnlineSources) }, tag = "online_sources", icon = Icons.Rounded.Public)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            ActionButton("On Demand", { nav.push(Screen.Library) }, Modifier.heightIn(min = 52.dp),
+                tag = "on_demand", icon = Icons.Rounded.Movie)
+            ActionButton("Online Sources", { nav.push(Screen.OnlineSources) }, Modifier.heightIn(min = 52.dp),
+                tag = "online_sources", icon = Icons.Rounded.Public)
+        }
         Text(t("Add playlist"), style = TextStyle(color = Tokens.Text, fontSize = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp))
         Text("Choose the format from your TV provider.", Modifier.padding(top=7.dp, bottom=24.dp), style=TextStyle(color=Tokens.TextSecondary, fontSize=16.sp))
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {

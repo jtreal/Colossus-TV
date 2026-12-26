@@ -1,6 +1,7 @@
 // Colossus TV. GPL-3.0.
 package app.tiviate.ui.demand
 
+import okio.Path.Companion.toOkioPath
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,7 +26,7 @@ import coil3.compose.AsyncImage
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 
 @Composable
-internal fun ProviderRow(group: List<Provider>, columns: Int, blocked: Set<String>,
+internal fun ProviderRow(group: List<Provider>, columns: Int, blocked: Set<String>, health: Map<String,String>,
                          open: (Source) -> Unit, change: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         group.forEach { item ->
@@ -51,7 +52,7 @@ internal fun ProviderRow(group: List<Provider>, columns: Int, blocked: Set<Strin
                     },null,Modifier.size(32.dp),tint=Color.White)
                     Column(Modifier.weight(1f)) {
                         Copy(item.name,18)
-                        Copy(if (enabled) item.description else "Enable source",14,colour=Color(0xffdceeff),lines=2)
+                        Copy(if (enabled) health[item.id] ?: item.description else "Enable source",14,colour=Color(0xffdceeff),lines=2)
                     }
                 }
             }
@@ -104,19 +105,25 @@ internal fun ProxyForm(value: ProxySettings, compact: Boolean, save: (ProxySetti
     }
 }
 
-/** Posters must obey the same routing as the catalogue, even if the global Coil loader has a different proxy. */
+/** Single bounded image cache for public artwork. Authenticated artwork remains memory-only. */
+private object Covers {
+    private var disk:coil3.disk.DiskCache?=null
+    @Synchronized fun cache(app:android.content.Context):coil3.disk.DiskCache =
+        disk ?: coil3.disk.DiskCache.Builder().directory(java.io.File(app.cacheDir,"online-art").toOkioPath())
+            .maxSizeBytes(48L*1024*1024).build().also {disk=it}
+}
 @Composable
-internal fun providerImages(api: Sources): ImageLoader {
-    val app = LocalContext.current.applicationContext
-    val loader = remember(api) {
-        ImageLoader.Builder(app).diskCache(null).components {
-            add(OkHttpNetworkFetcherFactory(callFactory = { api.routed }))
-        }.build()
+internal fun providerImages(api:Sources,low:Boolean,jelly:Source?=null):ImageLoader {
+    val app=LocalContext.current.applicationContext
+    val loader=remember(api,low,jelly) {
+        val client=jelly?.let { api.playerClient(it) } ?: api.routed
+        ImageLoader.Builder(app).diskCache(if(jelly==null) Covers.cache(app) else null)
+            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizeBytes((if(low) 6L else 18L)*1024*1024).build() }
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }.build()
     }
     DisposableEffect(loader) { onDispose { loader.shutdown() } }
     return loader
 }
-
 @Composable
 internal fun ProviderPoster(image: String, loader: ImageLoader) {
     Cover(-1,null,Modifier.fillMaxSize())

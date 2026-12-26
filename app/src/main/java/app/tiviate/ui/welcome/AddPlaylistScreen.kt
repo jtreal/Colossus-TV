@@ -81,6 +81,25 @@ import java.io.File
 import kotlinx.coroutines.launch
 import app.tiviate.ui.t
 
+internal class PlaylistDraft {
+    var loaded = false
+    val name = mutableStateOf("")
+    val url = mutableStateOf("")
+    val epgUrl = mutableStateOf("")
+    val userAgent = mutableStateOf("")
+    val server = mutableStateOf("")
+    val backups = mutableStateOf("")
+    val username = mutableStateOf("")
+    val password = mutableStateOf("")
+    val serial = mutableStateOf("")
+    val deviceId = mutableStateOf("")
+    val stalkerLogin = mutableStateOf("")
+    val stalkerPassword = mutableStateOf("")
+    val fileUri = mutableStateOf<String?>(null)
+    val preferHls = mutableStateOf(false)
+    val advancedOpen = mutableStateOf(false)
+}
+
 @Composable
 fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
     val graph = LocalGraph.current
@@ -96,25 +115,26 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
         return
     }
 
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var epgUrl by remember { mutableStateOf("") }
-    var userAgent by remember { mutableStateOf("") }
-    var server by remember { mutableStateOf("") }
-    var backups by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var serial by remember { mutableStateOf("") }
-    var deviceId by remember { mutableStateOf("") }
+    val draft = (nav.current as? Screen.AddPlaylist)?.draft ?: remember { PlaylistDraft() }
+    var name by draft.name
+    var url by draft.url
+    var epgUrl by draft.epgUrl
+    var userAgent by draft.userAgent
+    var server by draft.server
+    var backups by draft.backups
+    var username by draft.username
+    var password by draft.password
+    var serial by draft.serial
+    var deviceId by draft.deviceId
     // GitHub #109: a Stalker portal's own login, when the provider gave one.
-    var stalkerLogin by remember { mutableStateOf("") }
-    var stalkerPassword by remember { mutableStateOf("") }
-    var fileUri by remember { mutableStateOf<String?>(null) }
-    var preferHls by remember { mutableStateOf(false) }
+    var stalkerLogin by draft.stalkerLogin
+    var stalkerPassword by draft.stalkerPassword
+    var fileUri by draft.fileUri
+    var preferHls by draft.preferHls
     var showBrowser by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Phones: the fields most people leave empty fold away under "Advanced" (open when editing one that uses them).
-    var advancedOpen by remember { mutableStateOf(false) }
+    var advancedOpen by draft.advancedOpen
     val firstField = remember { FocusRequester() }
     val saveButton = remember { FocusRequester() }
     // Down from the last field always lands on "Add playlist" (never on Cancel).
@@ -122,7 +142,9 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
 
     // Editing: start from the saved details (the password field stays masked).
     LaunchedEffect(editId) {
+        if (draft.loaded) return@LaunchedEffect
         val p = editId?.let { graph.playlists.get(it) } ?: return@LaunchedEffect
+        draft.loaded = true
         name = p.name
         epgUrl = p.epgUrl.orEmpty()
         userAgent = p.userAgent.orEmpty()
@@ -208,6 +230,26 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
                 repo.addStalker(given.ifBlank { defaultName(portal) }, portal, mac, box = StalkerBox.encode(f["sn"].orEmpty(), f["device_id"].orEmpty()))
             }
             else -> return
+        }
+        // The phone can submit a different type from the form that opened the link.
+        val saved = repo.get(id)
+        if (saved != null) {
+            val entry = if (type == saved.type) nav.current as? Screen.AddPlaylist else {
+                nav.back()
+                Screen.AddPlaylist(saved.type).also(nav::push)
+            }
+            entry?.draft?.apply {
+                this.name.value = saved.name
+                if (saved.type == PlaylistType.M3U_FILE) this.fileUri.value = saved.url
+                else this.url.value = saved.url.orEmpty()
+                this.server.value = saved.xtreamServer.orEmpty()
+                this.username.value = saved.xtreamUser.orEmpty()
+                if (saved.type == PlaylistType.XTREAM) this.password.value = saved.xtreamPass.orEmpty()
+                if (saved.type == PlaylistType.STALKER) {
+                    this.serial.value = f["sn"].orEmpty()
+                    this.deviceId.value = f["device_id"].orEmpty()
+                }
+            }
         }
         nav.push(Screen.Syncing(id))
     }

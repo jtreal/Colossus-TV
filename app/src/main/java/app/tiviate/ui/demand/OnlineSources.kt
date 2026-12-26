@@ -36,7 +36,7 @@ import app.tiviate.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class Page { SOURCES, LIBRARY, JELLYFIN, ADD, PREVIEW, BROWSE, PROXY }
+private enum class Page { SOURCES, LIBRARY, JELLYFIN, ADD, PREVIEW, BROWSE, PROXY, FIND, DOWNLOADS, OPTIONS }
 
 /** Let narrow windows show all source actions without a hidden horizontal swipe. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -64,7 +64,36 @@ fun OnlineSources() {
     val routing = if (sessionProxy) data.proxy.copy(mode=RouteMode.MANUAL) else data.proxy
     val api = remember(routing) { Sources(app,graph.http,routing) }
     val usedFallback by api.usedFallback.collectAsState()
-    val images = providerImages(api)
+    var opts by remember {mutableStateOf(ViewingOptions.load(app))}
+    val images = providerImages(api,opts.lowMemory)
+    val visit = remember(api,opts.lowMemory){Visit(api,opts.lowMemory)}
+    val settings by graph.settings.screenSettings.collectAsState(initial=graph.settings.latest)
+    val profile=settings.activeProfileId ?: 0L
+    val history=remember(profile){WatchStore(app,profile)}
+    val watched=watchRows(profile)
+    val progress=remember(watched){watched.associateBy{it.ref.key}}
+    val offline=remember{Offline(app)}
+    val changes by Offline.changes.collectAsState()
+    var files by remember { mutableStateOf<List<OfflineItem>>(emptyList()) }
+    var filesLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(changes) {
+        files=runCatching { offline.all() }.getOrDefault(emptyList())
+        filesLoaded=true
+    }
+    var saving by remember {mutableStateOf<Pair<Source,List<Title>>?>(null)}
+    var optionsFrom by remember {mutableStateOf(Page.SOURCES)}
+    var find by remember {mutableStateOf("")}
+    var findTerm by remember {mutableStateOf("")}
+    var findRows by remember {mutableStateOf<List<Title>>(emptyList())}
+    var findCount by remember {mutableIntStateOf(0)}
+    var fromFind by remember {mutableStateOf(false)}
+    var episodes by remember {mutableStateOf<List<Title>>(emptyList())}
+    var hosts by remember {mutableStateOf<List<Title>>(emptyList())}
+    var resolvedHost by remember {mutableStateOf<Title?>(null)}
+    var refreshed by remember {mutableIntStateOf(0)}
+    val sourcesScroll=androidx.compose.foundation.lazy.rememberLazyListState()
+    val libraryGrid=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val findGrid=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
@@ -74,18 +103,30 @@ fun OnlineSources() {
     var password by remember { mutableStateOf("") }
     var choices by remember { mutableStateOf(emptyList<Source>()) }
     var selected by remember { mutableStateOf<Source?>(null) }
-    var playing by remember { mutableStateOf<Pair<Source,Title>?>(null) }
+    var playing by remember { mutableStateOf<PlayRequest?>(null) }
     var query by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(1) }
     var latest by remember { mutableStateOf(false) }
-    var dub by remember { mutableStateOf(false) }
+    var dub by remember { mutableStateOf(opts.audio=="en") }
     var retry by remember { mutableIntStateOf(0) }
     var removing by remember { mutableStateOf<Source?>(null) }
     var fromLibrary by remember { mutableStateOf(false) }
     val folders = remember { mutableStateListOf<Title>() }
     val demo = remember { Source("Open films","demo","",id = "open-films") }
-    val sources = data.sources + demo + providers.map { it.row().copy(enabled=it.id !in data.disabled) }
+    val sources = remember(data.sources,data.disabled){data.sources + demo + providers.map { it.row().copy(enabled=it.id !in data.disabled) }}
+    val enabled=remember(sources){sources.filter{it.enabled}.associateBy{it.id}}
+    val recent=rememberRecent(api,data.sources,ready && mode==Page.SOURCES && playing==null)
+    val resume=remember(watched,enabled){watched.filter{it.pos>0 && !it.done && it.ref.source in enabled}.take(14).map{it.ref}}
+    val bookmarkKeys=remember(data.saved){data.saved.mapTo(hashSetOf()){it.key}}
+    LaunchedEffect(findTerm,sources,visit) {
+        if(findTerm.isNotBlank()) {
+            findRows=emptyList()
+            findCount=enabled.size
+            visit.search(sources,findTerm){results,left-> findRows=results;findCount=left}
+            findCount=0
+        }
+    }
     fun work(block: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -94,19 +135,27 @@ fun OnlineSources() {
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (e: Problem) { problem = e.display }
-            catch (_: Exception) { problem = "Could not complete that request. Check the source and try again." }
+            catch (e: Exception) { problem = friendly(e) }
             finally { busy = false }
         }
     }
     suspend fun persist(s: Shelf) {
+        val removed=data.sources.map{it.id}.toSet()-s.sources.map{it.id}.toSet()
+        if(removed.isNotEmpty()) {
+            visit.clear()
+            removed.forEach { offline.removeSource(it) }
+            history.forgetSources(removed)
+            findTerm=""
+            findRows=emptyList()
+        }
         store.write(s)
         data = s
     }
     fun toggleProvider(id: String) = work { persist(data.copy(disabled=data.disabled - id)) }
     fun show(p: Page) {
         problem = ""; query = ""; password = ""; removing = null; mode = p
-        if (p == Page.SOURCES || p == Page.LIBRARY) {
-            selected = null; folders.clear(); fromLibrary = false; search = ""; latest = false; page = 1; dub = false
+        if (p == Page.SOURCES || p == Page.LIBRARY || p==Page.FIND) {
+            selected = null; folders.clear(); fromLibrary = false; search = ""; latest = false; page = 1; dub = opts.audio=="en";fromFind=false;episodes=emptyList();hosts=emptyList()
             sessionProxy = false
         }
         if (p == Page.ADD || p == Page.JELLYFIN) { base = ""; username = "" }
@@ -114,6 +163,9 @@ fun OnlineSources() {
     fun back() {
         when {
             playing != null -> playing = null
+            saving!=null -> saving=null
+            mode==Page.OPTIONS -> show(optionsFrom)
+            mode==Page.BROWSE && fromFind && folders.size<=1 -> show(Page.FIND)
             removing != null -> removing = null
             mode == Page.BROWSE && folders.isNotEmpty() && !(fromLibrary && folders.size == 1) -> {
                 folders.removeAt(folders.lastIndex); query = if (folders.isEmpty()) search else ""
@@ -127,7 +179,16 @@ fun OnlineSources() {
         }
     }
     fun open(s: Source, title: Title? = null) {
-        if (title?.kind == "play" || title?.kind == "embed") { playing = s to title; return }
+        if (title?.kind == "play" || title?.kind == "embed") {
+            val anchor=folders.lastOrNull{it.kind=="episode"} ?: title
+            playing=PlayRequest(s,title,anchor,episodes,resolvedHost,hosts)
+            return
+        }
+        if(title==null || title.kind=="show" || title.kind=="folder") {
+            hosts=emptyList(); episodes=emptyList(); resolvedHost=null
+            if(title==null && (s.id=="wcosub" || s.id=="wcodub")) latest=true
+        }
+        if(mode==Page.FIND) fromFind=true
         if (title?.kind == "more") { page++; return }
         if (mode == Page.LIBRARY) fromLibrary = true
         if (title == null) folders.clear() else folders.add(title)
@@ -143,18 +204,33 @@ fun OnlineSources() {
         choices = found
         show(Page.PREVIEW)
     }
+    fun openWatch(ref:Title) {
+        val owner=enabled[ref.source] ?: return
+        val saved=files.find{it.profile==profile && it.ref.key==ref.key && it.ready && it.file(app).isFile}
+        if(saved!=null) playing=saved.request(app,owner,emptyList())
+        else if(ref.kind=="episode") work {playing=api.resolveEpisode(owner,ref,emptyList(),opts.failover,dub)}
+        else if(ref.kind=="play") playing=PlayRequest(owner,ref)
+        else open(owner,ref)
+    }
+    LaunchedEffect(ready,enabled,filesLoaded) {
+        if(ready && filesLoaded) nav.onlineTarget?.let { nav.onlineTarget=null;openWatch(it) }
+    }
     LaunchedEffect(Unit) {
         try { data = store.load(); ready = true }
         catch (_: Exception) { problem = "Could not unlock the local library on this device." }
     }
     BackHandler(enabled = LocalScreenActive.current) { back() }
-    playing?.let { (source,title) ->
-        if (title.kind == "embed") EmbeddedPlayer(routing,title) { playing=null }
-        else DemandPlayer(api,source,title) { playing = null }
+    playing?.let { request ->
+        key(profile,request) {
+            OnlinePlayer(api,request,opts,history,progress[request.ref.key],profile,dub,{ playing=it }) {playing=null}
+        }
         return
     }
     val title = when (mode) {
         Page.SOURCES -> "Online Sources"
+        Page.DOWNLOADS -> "Downloads"
+        Page.FIND -> "Search online sources"
+        Page.OPTIONS -> "Viewing options"
         Page.PROXY -> "Online Sources · Proxy"
         Page.LIBRARY -> "My library"
         Page.JELLYFIN -> "Connect Jellyfin"
@@ -168,15 +244,62 @@ fun OnlineSources() {
         verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             TabletBack { back() }
-            if (compact) Spacer(Modifier.weight(1f)) else Copy(title, 28, Modifier.weight(1f))
+            if (compact) Spacer(Modifier.weight(1f)) else Copy(if(saving!=null) "Download" else title, 28, Modifier.weight(1f))
             if (mode == Page.SOURCES && ready && !compact) Pill("Proxy · ${data.proxy.mode.label}", Icons.Rounded.Tune, small=true) { show(Page.PROXY) }
             if (mode == Page.SOURCES && ready) Pill("My library", Icons.Rounded.Bookmarks, true, true) { show(Page.LIBRARY) }
-            if (mode == Page.BROWSE) Pill("Refresh", Icons.Rounded.Refresh, small = true) { retry++ }
+            if (mode == Page.BROWSE && saving==null) Pill("Refresh", Icons.Rounded.Refresh, small = true) { retry++ }
         }
-        if (compact) Copy(title, 24, lines = 2)
+        if (compact) Copy(if(saving!=null) "Download" else title, 24, lines = 2)
         if (problem.isNotEmpty()) Copy(problem,16,colour = Color(0xffffd9bd),lines=3)
         if (busy || !ready) { if (problem.isEmpty()) Spinner(32.dp); return@Column }
+        saving?.let { (src,target) ->
+            DownloadChoice(target,src) { selectedItems,choice ->
+                work {
+                    val batch=selectedItems.toMutableList()
+                    if(selectedItems.size>1 && src.kind=="jellyfin") {
+                        var next=batch.lastOrNull()?.takeIf {it.name=="More titles"}
+                        while(next!=null && batch.size<2000) {
+                            val group=api.browse(src,next)
+                            batch.addAll(group)
+                            next=group.lastOrNull()?.takeIf{it.name=="More titles" && it.type!=next?.type}
+                        }
+                    }
+                    batch.filter{it.kind=="play"}.distinctBy{it.key}.forEach { offline.enqueue(profile,it,choice) }
+                    saving=null
+                    show(Page.DOWNLOADS)
+                }
+            }
+            return@Column
+        }
         when (mode) {
+            Page.DOWNLOADS -> DownloadPage(app,opts.limitGb,opts.wifi,profile,files,sources,offline,
+                {optionsFrom=mode;show(Page.OPTIONS)}, {playing=it},::work)
+            Page.OPTIONS -> OptionPage(opts) { opts=it; it.save(app);dub=it.audio=="en" }
+            Page.FIND -> {
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    val submit={findTerm=find.trim();Unit}
+                    TvTextField("Search",find,{find=it},Modifier.weight(1f),hint="Films, shows and episodes",clearable=true,pill=true,
+                        keyboardType=KeyboardType.Text,imeAction=androidx.compose.ui.text.input.ImeAction.Search,onSearch=submit)
+                    Pill("Find",Icons.Rounded.Search,true,true,action=submit)
+                }
+                Copy(when {
+                    findTerm.isBlank() -> "Search enabled sources and Jellyfin. WCO and custom catalogues filter their available listings."
+                    findCount>0 -> "${findRows.size} results · checking $findCount more"
+                    else -> "${findRows.size} results · ${visit.health.values.count{it=="Unavailable"}} unavailable"
+                },15,colour=Mist,lines=3)
+                LazyVerticalGrid(columns=GridCells.Adaptive(236.dp),state=findGrid,horizontalArrangement=Arrangement.spacedBy(12.dp),
+                    verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(6.dp)) {
+                    items(findRows,key={it.key}) { result->
+                        val owner=enabled[result.source] ?: return@items
+                        FocusSurface(onClick={open(owner,result)},container=Pane,scale=1.025f,modifier=Modifier.height(106.dp)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Copy(result.display.ifBlank{result.name},17,lines=2)
+                                Copy(owner.name,14,colour=Mist)
+                            }
+                        }
+                    }
+                }
+            }
             Page.PROXY -> ProxyForm(data.proxy,compact) { updated ->
                 work { persist(data.copy(proxy=updated)); show(Page.SOURCES) }
             }
@@ -188,16 +311,23 @@ fun OnlineSources() {
                         Pill("Add repository",Icons.Rounded.Add,small=true) { show(Page.ADD) }
                         Pill("Add catalogue or add-on",Icons.Rounded.Link,small=true) { show(Page.ADD) }
                     }
-                    Copy("Anime, cartoons & TV",21,Modifier.padding(top = 4.dp))
+
                 }
-                if (!compact) buttons()
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)) {
-                    if (compact) item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { buttons() } }
+                LazyColumn(state=sourcesScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+                    item { SourceActions(compact) {
+                        Pill("Search all",Icons.Rounded.Search,true,true){show(Page.FIND)}
+                        Pill("Downloads",Icons.Rounded.Download,small=true){show(Page.DOWNLOADS)}
+                        Pill("Viewing options",Icons.Rounded.Tune,small=true){optionsFrom=mode;show(Page.OPTIONS)}
+                    } }
+                    if(resume.isNotEmpty()) item {OnlineStrip("Continue watching",resume,progress,::openWatch)}
+                    if(recent.isNotEmpty()) item {OnlineStrip("Recently added · Jellyfin",recent,progress,::openWatch)}
+                    item {Copy("Anime, cartoons & TV",21,Modifier.padding(top=5.dp))}
                     val columns = (if (compact) 1 else if (wide) 4 else 3)
                     items(providers.chunked(columns)) { group ->
-                        ProviderRow(group,columns,data.disabled,{ open(it) },::toggleProvider)
+                        ProviderRow(group,columns,data.disabled,visit.health,{ open(it) },::toggleProvider)
                     }
                     item { Copy("Your sources",21,Modifier.padding(top = 8.dp)) }
+                    item {buttons()}
                     items(data.sources + demo,key = { it.id }) { s ->
                         val repo = s.kind == "repository"
                         SourceActions(compact, Modifier.fillMaxWidth().background(Pane,RoundedCornerShape(14.dp)).padding(16.dp)) {
@@ -209,7 +339,7 @@ fun OnlineSources() {
                                     Copy(when {
                                         repo -> "Repository"
                                         s.kind == "demo" -> "Blender Studio  ·  Demo"
-                                        else -> s.kind.uppercase() + if (s.enabled) "  ·  Enabled" else "  ·  Disabled"
+                                        else -> s.kind.uppercase() + "  ·  " + if(s.enabled) visit.health[s.id] ?: "Enabled" else "Disabled"
                                     },14,colour=Mist)
                                 }
                             }
@@ -220,7 +350,7 @@ fun OnlineSources() {
                                     work { persist(data.copy(sources = data.sources.map { if (it.id == s.id) it.copy(enabled = !s.enabled) else it })) }
                                 })
                                 if (removing == s) {
-                                    ActionButton("Confirm removal", { work {
+                                    ActionButton(if(files.any{it.ref.source==s.id}) "Remove and delete downloads" else "Confirm removal", { work {
                                         persist(data.copy(sources=data.sources.filterNot { it.id == s.id },saved=data.saved.filterNot { it.source == s.id }))
                                         removing = null
                                     } },danger=true)
@@ -249,8 +379,8 @@ fun OnlineSources() {
                         if (!login) inspect(base.trim())
                         else work {
                             val secret = password
-                            password = ""
                             val source = api.signIn(base,username,secret)
+                            password = ""
                             persist(data.copy(sources=data.sources+source))
                             show(Page.SOURCES)
                             open(source)
@@ -283,19 +413,55 @@ fun OnlineSources() {
                 val source = selected
                 val builtin = source?.kind == "builtin"
                 val root = builtin && parent == null
-                val request = listOf(parent,source,retry,search,page,latest,dub,api)
-                var titles by remember(request) { mutableStateOf<List<Title>?>(null) }
+                val listing=source?.let { Listing(it,parent,if(parent==null) search else "",if(parent==null)page else 1,latest,dub) }
+                val grid=if(listing!=null) visit.grid(listing) else libraryGrid
+                val request=listOf(listing,retry,api,visit)
+                var titles by remember(request){mutableStateOf<List<Title>?>(null)}
+                var usedAlternate by remember(request){mutableStateOf(false)}
+                val jellyImages=if(source?.kind=="jellyfin") providerImages(api,opts.lowMemory,source) else null
                 LaunchedEffect(request) {
-                    problem = ""
-                    if (source != null) try {
-                        titles = kotlinx.coroutines.withTimeoutOrNull(75000) {
-                            api.browse(source,parent,search,page,latest,dub)
-                        } ?: throw Problem("The source timed out. Try another server or check your proxy settings.")
-                    }
-                    catch(e: CancellationException) { throw e }
-                    catch(e: Exception) { problem=(e as? Problem)?.display ?: "Could not load these titles. Check the source and choose Refresh."; titles=emptyList() }
+                    problem=""
+                    if(listing==null) return@LaunchedEffect
+                    val force=retry!=refreshed
+                    refreshed=retry
+                    resolvedHost=if(parent?.kind=="server") parent else null
+                    try {
+                        val wco=source.id=="wcosub" || source.id=="wcodub"
+                        val rows=try {
+                            if(wco && root && search.isNotBlank()) {
+                                val a=visit.list(listing.copy(term="",latest=true),force)
+                                val b=visit.list(listing.copy(term="",latest=false),force)
+                                (a+b).distinctBy{it.key}.filter{it.name.contains(search,true)}
+                            } else visit.list(listing,force)
+                        } catch(e:CancellationException){throw e}
+                        catch(e:Exception) {
+                            if(!opts.failover || parent?.kind!="server" || e.message?.contains("403")==true) throw e
+                            var available=emptyList<Title>()
+                            for(other in hosts.filter{it.kind=="server" && it.link!=parent.link}.take(4)) {
+                                try {
+                                    available=visit.list(listing.copy(parent=other))
+                                    if(available.isNotEmpty()) {
+                                        resolvedHost=other
+                                        usedAlternate=true
+                                        break
+                                    }
+                                } catch(c:CancellationException){throw c} catch(_:Exception){}
+                            }
+                            if(available.isEmpty()) throw e
+                            available
+                        }
+                        if(parent?.kind=="show" || source.kind=="jellyfin") episodes=rows.filter { it.kind=="episode" || it.kind=="play" && it.order>0 }
+                        if(parent?.kind=="episode") hosts=rows
+                        titles=rows
+                    } catch(e:CancellationException){throw e}
+                    catch(e:Exception){problem=friendly(e);titles=emptyList()}
                 }
-                val list = if (mode == Page.LIBRARY) data.saved.filter { entry -> sources.any { it.id==entry.source && it.enabled } } else titles
+                val list=if(mode==Page.LIBRARY) data.saved.filter{it.source in enabled} else titles
+                if(usedAlternate) Copy("Using ${resolvedHost?.name} · first server unavailable",15,colour=Mist)
+                if(source?.kind=="jellyfin" && list!=null && parent?.detail?.substringBefore(" · ")=="Season" && list.count{it.kind=="play" && it.order>0}>1 &&
+                    list.all{it.kind=="play" && it.order>0 || it.name=="More titles"} && parent.name!="More titles") {
+                    Pill("Download season",Icons.Rounded.Download,small=true){saving=source to list}
+                }
                 if (builtin && (problem.isNotBlank() || sessionProxy || usedFallback)) {
                     SourceActions(compact) {
                         if (usedFallback || sessionProxy) Copy(if (sessionProxy) "Using proxy for this visit" else "Proxy fallback used",14,colour=Mist)
@@ -307,7 +473,7 @@ fun OnlineSources() {
                 if (root) {
                     val submit = { search=query.trim(); page=1; retry++; Unit }
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        TvTextField("Search",query,{query=it},Modifier.weight(1f),hint="Search ${source?.name}",
+                        TvTextField("Search",query,{query=it},Modifier.weight(1f),hint=if(source?.id in setOf("wcosub","wcodub")) "Filter Latest and Popular" else "Search ${source?.name}",
                             keyboardType=KeyboardType.Text,clearable=true,pill=true,
                             imeAction=androidx.compose.ui.text.input.ImeAction.Search,onSearch=submit)
                         Pill("Find",Icons.Rounded.Search,true,true,action=submit)
@@ -333,7 +499,9 @@ fun OnlineSources() {
                     }
                 }
                 if (list == null) Spinner(34.dp) else {
-                    val filtered = if (root) list else list.filter { it.name.contains(query,true) || it.detail.contains(query,true) }
+                    val filtered=remember(list,root,query) {
+                        if(root || query.isBlank()) list else list.filter{it.name.contains(query,true)||it.detail.contains(query,true)||it.display.contains(query,true)}
+                    }
                     if (filtered.isEmpty() && problem.isEmpty()) Copy(when {
                         root && search.isNotBlank() -> "No matches for this search."
                         query.isNotBlank() -> "No matches on this page."
@@ -341,17 +509,23 @@ fun OnlineSources() {
                         else -> "No video titles available here."
                     },18,colour=Mist,lines=3)
                     key(parent,source,if (root) search else query,page,latest) {
-                        LazyVerticalGrid(columns=GridCells.Adaptive(if (root) 148.dp else 224.dp), horizontalArrangement=Arrangement.spacedBy(16.dp),
+                        LazyVerticalGrid(state=grid,columns=GridCells.Adaptive(if (root) 148.dp else 224.dp), horizontalArrangement=Arrangement.spacedBy(16.dp),
                             verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(5.dp,6.dp,5.dp,26.dp)) {
                             items(filtered) { item ->
-                                val owner = sources.firstOrNull { it.id==item.source } ?: return@items
-                                val saved = data.saved.any { it.same(item) }
+                                val owner=enabled[item.source] ?: return@items
+                                val saved=item.key in bookmarkKeys
+                                val watch=progress[item.key]
+                                val done=watch?.done ?: item.watched
+                                val pos=watch?.pos ?: item.position
+                                val canWatch=item.kind=="episode" || item.kind=="play" && item.media==null
+                                val downloadable=item.downloadsFor(owner).isNotEmpty()
                                 Column(Modifier.background(Pane,RoundedCornerShape(14.dp))) {
                                     val poster = owner.kind == "builtin" && item.kind == "show"
                                     FocusSurface(onClick = { open(owner,item) },modifier=Modifier.fillMaxWidth().aspectRatio(if (poster) .78f else 1.78f)) {
                                         Box(Modifier.fillMaxSize()) {
-                                            if (owner.kind == "builtin" || owner.kind == "jellyfin" && data.proxy.jellyfin)
-                                                ProviderPoster(item.image,images)
+                                            if(owner.kind=="jellyfin" && jellyImages!=null) ProviderPoster(item.image,jellyImages)
+                                            else if(owner.kind=="jellyfin") Cover(-1,null,Modifier.fillMaxSize())
+                                            else if(owner.kind=="builtin") ProviderPoster(item.image,images)
                                             else Cover(-1,item.image.takeIf { it.isNotBlank() },Modifier.fillMaxSize())
                                             Icon(if (item.kind in listOf("play","embed","episode","server")) Icons.Rounded.PlayCircle else Icons.Rounded.Folder,
                                                 null,Modifier.align(Alignment.BottomStart).padding(12.dp).size(34.dp),tint=Color.White)
@@ -360,7 +534,7 @@ fun OnlineSources() {
                                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment=Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f).clickable { open(owner,item) }) {
                                             Copy(item.name,17,lines=2)
-                                            Copy(item.detail.ifBlank { owner.name },14,colour=Mist)
+                                            Copy(when {done -> "Watched"; pos>0 -> "Resume · "+secondsLabel(pos); else -> item.detail.ifBlank{owner.name}},14,colour=Mist)
                                         }
                                         if (owner.kind!="builtin" || item.kind=="show" || item.kind=="episode") FocusSurface(onClick={ work {
                                             val updated = if (saved) data.saved.filterNot { it.same(item) } else listOf(item)+data.saved
@@ -370,58 +544,34 @@ fun OnlineSources() {
                                                 if(saved) "Remove bookmark" else "Save to library",Modifier.align(Alignment.Center),tint=Color.White)
                                         }
                                     }
+                                    if(canWatch || downloadable) Row(Modifier.fillMaxWidth().padding(start=8.dp,end=8.dp,bottom=8.dp),
+                                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                        if(canWatch) FocusSurface(onClick={work{
+                                            history.save(item,0,item.duration,!done)
+                                        }},modifier=Modifier.size(44.dp)) {
+                                            Icon(if(done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                if(done)"Mark unwatched" else "Mark watched",Modifier.align(Alignment.Center),tint=Color.White)
+                                        }
+                                        if(downloadable) {
+                                            val existing=files.firstOrNull{it.profile==profile && it.ref.key==item.key}
+                                            FocusSurface(onClick={
+                                                if(existing!=null) show(Page.DOWNLOADS)
+                                                else saving=owner to listOf(item)
+                                            },modifier=Modifier.weight(1f).height(44.dp)) {
+                                                Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
+                                                    Icon(Icons.Rounded.Download,null,Modifier.size(20.dp),tint=Color.White)
+                                                    Copy(existing?.state ?: "Download",14)
+                                                }
+                                            }
+                                        }
+                                    }
+
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable
-private fun DemandPlayer(api: Sources, source: Source, title: Title, leave: () -> Unit) {
-    val context = LocalContext.current
-    var error by remember { mutableStateOf(false) }
-    var controls by remember { mutableStateOf(true) }
-    var proxyRetry by remember { mutableStateOf(false) }
-    val client = remember(api,proxyRetry) {
-        if (proxyRetry) Sources(context.applicationContext,api.parent,api.proxy.copy(mode=RouteMode.MANUAL)) else api
-    }
-    val player = remember(source,title,client) {
-        val factory = client.dataSource(source,title)
-        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(factory)).build().apply {
-            addListener(object : Player.Listener {
-                override fun onPlayerError(e: PlaybackException) { error = true }
-            })
-            trackSelectionParameters = trackSelectionParameters.buildUpon().setPreferredTextLanguage("en").build()
-            setMediaItem(title.asMediaItem())
-            prepare()
-            playWhenReady = true
-        }
-    }
-    DisposableEffect(player) { onDispose { player.release() } }
-    LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(factory={ c -> PlayerView(c).apply {
-            this.player = player
-            keepScreenOn = true
-            setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controls = it == android.view.View.VISIBLE })
-            setShowSubtitleButton(true)
-        } },update={ it.player=player },modifier=Modifier.fillMaxSize())
-        if (controls || error) Row(Modifier.fillMaxWidth().background(Color.Black.copy(.72f)).padding(15.dp),
-            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(15.dp)) {
-            TabletBack(action = leave)
-            Copy(title.name,20,Modifier.weight(1f))
-        }
-        if (error) Column(Modifier.align(Alignment.Center).background(Midnight,RoundedCornerShape(12.dp)).padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Copy("This video could not play directly.",20)
-            if (source.kind=="builtin" && !proxyRetry && api.proxy.mode!=RouteMode.MANUAL && api.proxy.address.isNotBlank())
-                Pill("Try proxy",Icons.Rounded.SwapHoriz,small=true) { error=false; proxyRetry=true }
-            Pill("Try again",Icons.Rounded.Refresh,small=true) { error=false; player.prepare(); player.play() }
         }
     }
 }
