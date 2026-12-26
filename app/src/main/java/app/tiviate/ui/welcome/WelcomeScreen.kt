@@ -118,7 +118,14 @@ fun WelcomeScreen() {
             }
         }
     }
+    val config = LocalConfiguration.current
+    if (config.screenWidthDp >= 800 && config.screenWidthDp > config.screenHeightDp) {
+        app.tiviate.ui.glass.GlassWelcome(first, starting, demo, note, restore)
+        LaunchedEffect(Unit) { if (onTv) runCatching { first.requestFocus() } }
+        return
+    }
     val actions: @Composable () -> Unit = {
+        ActionButton("On demand", { nav.push(Screen.OnDemand) }, tag = "on_demand", icon = Icons.Rounded.PlayCircle)
         Text(t("Add playlist"), style = TextStyle(color = Tokens.Text, fontSize = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp))
         Text("Choose the format from your TV provider.", Modifier.padding(top=7.dp, bottom=24.dp), style=TextStyle(color=Tokens.TextSecondary, fontSize=16.sp))
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {

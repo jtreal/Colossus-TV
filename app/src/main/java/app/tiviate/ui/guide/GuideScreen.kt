@@ -180,7 +180,8 @@ private fun GuideScreenBody() {
     val logoPx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.roundToPx() }
     LaunchedEffect(playlist?.id) { playlist?.id?.let { vm.prefetchLogos(appContext, logoPx) } }
     LifecycleStartEffect(Unit) {
-        vm.open()
+        vm.open(GuideLaunch.startGroup)
+        GuideLaunch.startGroup = null
         state.backToNow(System.currentTimeMillis(), (if (state.row < items.itemCount) items.peek(state.row) else null)?.epgRef?.let { vm.programmes[it] }.orEmpty())
         tick++
         onStopOrDispose { }
@@ -473,6 +474,7 @@ private fun GuideScreenBody() {
             !state.followsNow -> { state.backToNow(System.currentTimeMillis(), rowProgrammes(state.row)); tick++ }
             backOut -> side = SideNav.GROUPS
             backToVideo -> nav.back()
+            nav.entries.firstOrNull() == Screen.Home -> nav.replaceAll(Screen.Home)
             else -> leave()
         }
     }
@@ -590,16 +592,20 @@ private fun GuideScreenBody() {
         Row(Modifier.fillMaxWidth().weight(top).padding(start = Tokens.SafeMargin, end = Tokens.SafeMargin, top = 24.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             if (!settings.guideOverlay) Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).testTag("guide_preview")
                 .then(if (tablet) Modifier.focusProperties { canFocus=false }.clickable {
-                    if (current != null) nav.replaceAll(Screen.Player) else channelAt(state.row)?.let { okOn(it, null) }
+                    if (current != null) {
+                        if (nav.previous == Screen.Player) nav.back() else nav.replaceAll(Screen.Player)
+                    } else channelAt(state.row)?.let { okOn(it, null) }
                 } else Modifier), contentAlignment = Alignment.Center) {
                 val playback by graph.player.engine.state.collectAsStateWithLifecycle()
                 VideoSlot(DisplayMode.FIT, 100, Modifier.fillMaxSize(), onBounds = { previewRect = it })
                 when {
                     // Nothing playing yet: a play sign until the viewer picks a channel.
-                    playback.channelKey == null -> androidx.tv.material3.Icon(
-                        androidx.compose.material.icons.Icons.Rounded.PlayCircle, contentDescription = null,
-                        tint = Tokens.TextSecondary, modifier = Modifier.size(56.dp),
-                    )
+                    playback.channelKey == null -> {
+                        app.tiviate.ui.glass.Cover(-1, state.focused?.programme?.iconUrl,
+                            Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)), wide = true)
+                        androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Rounded.PlayCircle,
+                            contentDescription = t("Play"), tint = Color.White, modifier = Modifier.size(56.dp))
+                    }
                     playback.issue != null -> Text(t(playback.issue!!.title), modifier = Modifier.padding(16.dp), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
                     playback.isBuffering -> app.tiviate.ui.components.Spinner(32.dp)
                 }
@@ -969,6 +975,7 @@ internal fun ProgrammeDetailsDialog(p: app.tiviate.data.db.ProgrammeEntity?, sta
 
 /** A one-shot request from the player: open the guide on this channel's archive ("This channel", what aired last). */
 object GuideLaunch {
+    var startGroup: Category? = null
     var archiveOf: String? = null
     /** The guide was opened from the playing video (not by backing out of it): Back returns there. */
     var fromVideo = false

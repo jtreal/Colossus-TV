@@ -1,4 +1,9 @@
 {
+  "1.1.0": [
+    {"title": "Optional updates", "text": "You can turn on daily checks in Settings → About. Downloads start only when you choose Install."},
+    {"title": "A new Home screen", "text": "See what’s live and what’s up next. Pick a programme to see its details, then select Watch now."},
+    {"title": "Your channels", "text": "Browse groups, recent channels and favourites. Open TV guide for the full schedule."}
+  ],
   "1.0.0": [
     {"title": "Colossus TV", "text": "Add your playlist or try the guide with open films from Blender Studio."},
     {"title": "Tablet guide", "text": "Tap a channel to preview it. Tap the preview to watch full screen. Press and hold a programme for more actions."},

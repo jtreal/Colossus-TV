@@ -66,28 +66,28 @@ object ThemeState {
 /** Tiviate's own visual language, derived from the app logo (deep navy, blue → cyan). */
 object Tokens {
     val Background: Color get() = when (ThemeState.background) {
-        BackgroundTheme.DARK -> Color(0xFF10151D)
+        BackgroundTheme.DARK -> Color(0xFF081440)
         BackgroundTheme.BLACK -> Color(0xFF000000)
         BackgroundTheme.BLUE_GREY -> Color(0xFF0F1720)
     }
     val Surface: Color get() = when (ThemeState.background) {
-        BackgroundTheme.DARK -> Color(0xFF1C2532)
+        BackgroundTheme.DARK -> Color(0xFF112861)
         BackgroundTheme.BLACK -> Color(0xFF0B0B0B)
         BackgroundTheme.BLUE_GREY -> Color(0xFF18232E)
     }
     val Raised: Color get() = when (ThemeState.background) {
-        BackgroundTheme.DARK -> Color(0xFF28384D)
+        BackgroundTheme.DARK -> Color(0xFF1D3D81)
         BackgroundTheme.BLACK -> Color(0xFF171717)
         BackgroundTheme.BLUE_GREY -> Color(0xFF223140)
     }
     val Outline: Color get() = when (ThemeState.background) {
-        BackgroundTheme.DARK -> Color(0xFF37485E)
+        BackgroundTheme.DARK -> Color(0xFF415B98)
         BackgroundTheme.BLACK -> Color(0xFF282828)
         BackgroundTheme.BLUE_GREY -> Color(0xFF2E3F50)
     }
     val Text = Color(0xFFF5F8FF)
     // Brighter than the first 0xFF8DA2C0: times, descriptions and past shows were hard to read from the sofa (Reddit, 17 Dec).
-    val TextSecondary = Color(0xFFB2C1D6)
+    val TextSecondary = Color(0xFFC3D8FA)
     val Blue = Color(0xFF2376D9)
 
     /** The accent colour (named Cyan for its default). */
@@ -98,7 +98,7 @@ object Tokens {
     /** The playing channel's outline: a light green, so the blue selection stands out over it. */
     val LiveSoft = Color(0xFF9BEFC0).copy(alpha = 0.6f)
     /** The channel the viewer is moving through with Up/Down in the guide: blue, visible at a glance. */
-    val Selector = Color(0xFF69B9FF)
+    val Selector = Color(0xFFE4F8FF)
 
     /** Panel backgrounds over video; "UI transparency" makes them more see-through. */
     // Neutral black (not the navy background) so panels over the video never tint the picture blue.

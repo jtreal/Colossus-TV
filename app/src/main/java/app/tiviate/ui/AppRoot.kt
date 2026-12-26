@@ -1,5 +1,8 @@
+// Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 package app.tiviate.ui
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.imePadding
@@ -48,7 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The screens a kids profile reaches without the PIN. */
-private val KIDS_SCREENS = setOf(Screen.Loading, Screen.Player, Screen.Guide, Screen.Search, Screen.Sports)
+private val KIDS_SCREENS = setOf(Screen.Loading, Screen.Home, Screen.Player, Screen.Guide, Screen.Search, Screen.Sports)
 
 @Composable
 fun AppRoot() {
@@ -64,7 +67,8 @@ fun AppRoot() {
     LaunchedEffect(portrait) { if (portrait) app.tiviate.ui.phone.Rotation.markUpright(context) }
     // Fullscreen video on a phone or tablet (the Live screen held sideways): no system bars.
     val immersive = formFactor != FormFactor.TV &&
-        ((nav.current == Screen.Player && !(phoneLayout && portrait)) || nav.current is Screen.VodPlayer || nav.current == Screen.MultiView)
+        ((formFactor == FormFactor.TABLET && !portrait && nav.current in setOf(Screen.Home, Screen.Guide, Screen.Welcome, Screen.OnDemand)) ||
+            (nav.current == Screen.Player && !(phoneLayout && portrait)) || nav.current is Screen.VodPlayer || nav.current == Screen.MultiView)
     // "Show the status bar when the phone is upright" off (GitHub #73, Sofiane by email): hidden on every screen, kept hidden
     // after fullscreen video too (showing all bars on the way back brought it back).
     val statusBar by remember { graph.settings.settings.map { it.statusBarUpright } }.collectAsState(true)
@@ -113,7 +117,7 @@ fun AppRoot() {
         // TV: start on the guide (Back goes fullscreen). Phones open on their Live screen (video and list).
         // Settings → Sports → Open Tiviate in Sports Mode: Sports is the home (Back from it leaves for the usual start).
         val sportsMode = !opening && settings.sports.sportsMode && settings.showSports
-        if (!opening && !sportsMode && !settings.startFullscreen && settings.guideScreen && !phoneLayout) nav.push(Screen.Guide)
+        if (!opening && !sportsMode && !settings.startFullscreen && settings.guideScreen && !phoneLayout) nav.replaceAll(Screen.Home)
         app.tiviate.ui.search.SportsMode.on = sportsMode
         // A sports notification tapped: Sports, on its game (over the usual start screen).
         if (sportsMode || (!opening && app.tiviate.ui.search.SportsMode.pendingGame != null)) nav.push(Screen.Sports)
@@ -129,14 +133,14 @@ fun AppRoot() {
         }
     }
 
-    // Once a day: is there a newer Tiviate on GitHub Releases?
+    // Only an opted-in production build checks for a newer stable Colossus TV release.
     LaunchedEffect(Unit) {
         val s = graph.settings.settings.first()
         val now = System.currentTimeMillis()
         if (app.tiviate.BuildConfig.SELF_UPDATE && app.tiviate.data.update.UpdateChecker.dueForCheck(s.checkUpdates, s.lastUpdateCheck, now)) {
             graph.settings.update { it.copy(lastUpdateCheck = now) }
-            val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http, s.testBuilds)
-            if (latest != null && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate, s.testBuilds)) {
+            val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
+            if (latest != null && graph.settings.latest.checkUpdates && app.tiviate.data.update.UpdateChecker.shouldOffer(latest.version, app.tiviate.BuildConfig.VERSION_NAME, s.skippedUpdate)) {
                 app.tiviate.ui.components.UpdatePrompt.release = latest
             }
         }
@@ -267,7 +271,7 @@ fun AppRoot() {
             val askProfile by graph.askProfile.collectAsState()
             var askedAtStart by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(appSettings.profiles, nav.current) {
-                if (!askedAtStart && appSettings.profiles && nav.current == Screen.Player) {
+                if (!askedAtStart && appSettings.profiles && (nav.current == Screen.Player || nav.current == Screen.Home)) {
                     askedAtStart = true
                     if (graph.db.profiles().all().size > 1) graph.askProfile.value = true
                 }
@@ -350,9 +354,16 @@ fun AppRoot() {
                 keptStates += key
                 libraryStates.SaveableStateProvider(key, content)
             }
+            val topBack = formFactor == FormFactor.TABLET && !portrait &&
+                nav.current !in setOf(Screen.Home, Screen.OnDemand, Screen.Guide, Screen.Welcome, Screen.Player, Screen.Loading) &&
+                nav.current !is Screen.VodPlayer
+            if (topBack) app.tiviate.ui.glass.TabletBack(Modifier.padding(start = 15.dp, top = 5.dp))
+            Box(Modifier.fillMaxSize().padding(top = if (topBack) 57.dp else 0.dp)) {
             when (val screen = nav.current) {
                 Screen.Loading -> Unit
                 Screen.Welcome -> WelcomeScreen()
+                Screen.OnDemand -> app.tiviate.ui.demand.OnDemand()
+                Screen.Home -> Kept(screen) { app.tiviate.ui.glass.GlassHome() }
                 is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                 is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)
                 Screen.Player -> if (phoneLayout && portrait && !app.tiviate.ui.phone.Rotation.uprightFullscreen.value) app.tiviate.ui.phone.PhoneHome() else PlayerScreen()
@@ -379,6 +390,7 @@ fun AppRoot() {
                 Screen.Recordings -> app.tiviate.ui.library.RecordingsScreen()
                 Screen.MultiView -> app.tiviate.ui.player.MultiViewScreen()
                 Screen.Assistant -> app.tiviate.ui.assistant.AssistantScreen()
+            }
             }
             }
             }

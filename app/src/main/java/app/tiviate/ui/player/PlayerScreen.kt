@@ -1,3 +1,4 @@
+// Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 package app.tiviate.ui.player
 
 import android.app.Activity
@@ -549,6 +550,7 @@ fun PlayerScreen() {
             phoneFullscreen -> leaveFullscreen()
             // Sports Mode: Sports is the home Back returns to.
             app.tiviate.ui.search.SportsMode.on -> nav.push(Screen.Sports)
+            nav.previous == Screen.Home -> nav.back()
             settings.guideScreen -> nav.push(Screen.Guide)
             !settings.confirmExit || SystemClock.uptimeMillis() - lastBackAt < 2_000 -> (context as? Activity)?.finish()
             else -> {
@@ -814,6 +816,13 @@ fun PlayerScreen() {
                     androidx.compose.ui.text.TextStyle(color = Tokens.Text, fontSize = Tokens.HeadingSize, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
                     Modifier.background(Tokens.Scrim, Tokens.SmallShape).padding(horizontal = 12.dp, vertical = 6.dp),
                 )
+            }
+        }
+        if (formFactor == app.tiviate.ui.FormFactor.TABLET && !inPip &&
+            (overlay == Overlay.Banner || overlay == Overlay.Options || overlay is Overlay.Panel)) {
+            app.tiviate.ui.glass.TabletBack(Modifier.align(Alignment.TopStart).padding(18.dp)) {
+                vm.close()
+                if (nav.previous == Screen.Home) nav.back() else showGuide()
             }
         }
         if (numberText.isNotEmpty()) NumberBadge(numberText)

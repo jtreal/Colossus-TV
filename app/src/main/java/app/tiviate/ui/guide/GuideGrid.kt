@@ -364,7 +364,7 @@ private fun ChannelCell(channel: ChannelEntity?, isPlaying: Boolean, showNumber:
             .fillMaxHeight()
             .padding(end = 4.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-            .background(if (rowFocused) Color(0xff1f4169) else Tokens.Surface)
+            .background(if (rowFocused) Color(0xff1f489f) else Tokens.Surface)
             // The playing channel: a green edge on the left.
             .then(if (isPlaying) Modifier.drawBehind { drawRect(Tokens.Live, size = size.copy(width = 3.dp.toPx())) } else Modifier)
             .padding(horizontal = if (logoOnly) 6.dp else 10.dp),
@@ -452,7 +452,7 @@ private fun ProgrammeBlock(
     val bg = when {
         focused -> FOCUSED.compositeOver(Tokens.Background)
         empty -> Tokens.Background // a gap in the guide: a quiet dashed outline
-        live && highlight == GuideHighlight.ON_AIR -> Color(0xFF25374D)
+        live && highlight == GuideHighlight.ON_AIR -> Color(0xFF203F86)
         else -> Tokens.Surface
     }
     val played = if (live && !empty && cluster == null) ((nowMs - startMs).toFloat() / (stopMs - startMs).coerceAtLeast(1)).coerceIn(0f, 1f) else 0f
@@ -562,10 +562,10 @@ fun NowLine(viewStartMs: Long, windowMs: Long, nowMs: Long, stripWidth: Dp, chan
     }
 }
 
-private val ELAPSED = Color(0xFF16263D)
+private val ELAPSED = Color(0xFF101F56)
 
 /** The selected programme: a yellow tint under the yellow frame. */
-private val FOCUSED get() = Color(0xFF1657A5)
+private val FOCUSED get() = Color(0xFF105EDA)
 
 /** The phone guide moves its rows in steps this long; drags in between only slide them ([GuideState.drag]). */
 internal const val SLIDE_STEP_MS = 2 * 60_000L

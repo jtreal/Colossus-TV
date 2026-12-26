@@ -1,6 +1,6 @@
 # Colossus TV privacy
 
-Updated 26 December 2026 for Colossus TV 1.0.0.
+Updated 26 December 2026 for Colossus TV 1.1.0.
 
 ## Playlists and viewing
 
@@ -12,7 +12,17 @@ Choosing **Watch demo** adds Blender Foundation film links and artwork served by
 
 Treat exported backups as private. They can include playlist addresses, account details and preferences. If you turn on sync, your setup can be shared with another device or saved to the folder, Google Drive account or WebDAV server you configure. A network recording folder receives recordings over SMB. Use a trusted destination.
 
-The shared Tiviate sync-code server, GitHub self-updates and the developer report relay are disabled in this build. **Send logs** opens Android's share menu. Check the text for private information before sending it to anyone.
+The shared Tiviate sync-code server and developer report relay are disabled. **Send logs** opens Android's share menu. Check the text for private information before sending it to anyone.
+
+## On-demand sources
+
+Your source addresses, bookmarks and Jellyfin session tokens are stored locally with an Android Keystore key. The player sends login details directly to the Jellyfin address you enter and stores the resulting session token without retaining your password. Use HTTPS. HTTP exposes credentials and streams to people who can observe your network. Remove the source to forget the connection on this device. You can revoke the session separately on your Jellyfin server.
+
+Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The on-demand library is local to the installation and shared between adult profiles.
+
+## Updates
+
+A manual update check contacts the public GitHub API for jtreal/Colossus-TV. If enabled, automatic checks happen when the app opens, at most once a day. GitHub can see network details such as the IP address and app user agent. Selecting Install downloads a release from GitHub and its asset servers. The app passes the verified APK to Android for confirmation. The app sends no playlist or viewing details to check for updates.
 
 ## Optional services
 

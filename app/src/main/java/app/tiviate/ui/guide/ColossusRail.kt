@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
@@ -36,17 +38,21 @@ internal fun ColossusRail(
     onMenu: () -> Unit, onGroups: () -> Unit, onStars: () -> Unit,
 ) {
     val nav = LocalNavigator.current
-    Column(Modifier.width(76.dp).fillMaxHeight().background(Color(0xff0c111a))
+    Column(Modifier.width(76.dp).fillMaxHeight().background(Color(0xff061442))
         .verticalScroll(rememberScrollState()).padding(vertical=14.dp).testTag("colossus_rail"),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
         ColossusMark(Modifier.size(40.dp))
         Spacer(Modifier.height(9.dp))
+        val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+        RailKey(Icons.AutoMirrored.Rounded.ArrowBack, "Back", false) { back?.onBackPressed() }
+        RailKey(Icons.Rounded.Home, "Home", false) { nav.replaceAll(Screen.Home) }
         RailKey(Icons.Rounded.Menu, t("Menu"), false, onMenu)
         RailKey(Icons.Rounded.Search, t("Search"), false) { nav.push(Screen.Search) }
         RailKey(Icons.Rounded.LiveTv, t("Groups"), !favourite, onGroups)
         if(allowGroups) RailKey(Icons.Rounded.Star, t("Favourites"), favourite, onStars)
         if(movies && !kids) RailKey(Icons.Rounded.Movie, t("Library"), false) { nav.push(Screen.Library) }
         if (!kids) {
+            RailKey(Icons.Rounded.VideoLibrary, "On demand", false) { nav.push(Screen.OnDemand) }
             RailKey(Icons.Rounded.GridView, t("Multi-view"), false) { nav.push(Screen.MultiView) }
             RailKey(Icons.Rounded.VideoLibrary, t("Recordings"), false) { nav.push(Screen.Recordings) }
             RailKey(Icons.Rounded.PlaylistAdd, t("Playlists"), false) {
@@ -61,7 +67,7 @@ internal fun ColossusRail(
 @Composable
 private fun RailKey(icon: ImageVector, name: String, selected: Boolean, onClick: () -> Unit) {
     Column(Modifier.width(70.dp).heightIn(min=55.dp).clip(RoundedCornerShape(9.dp))
-        .background(if(selected) Color(0xff1a3e69) else Color.Transparent)
+        .background(if(selected) Color(0xff184ea6) else Color.Transparent)
         .focusProperties { canFocus = false }.clickable(onClick=onClick).padding(vertical=6.dp),
         horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Center) {
         Icon(icon, contentDescription=null, tint=if(selected) Color(0xff9ed0ff) else Tokens.TextSecondary,modifier=Modifier.size(23.dp))

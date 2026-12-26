@@ -1,0 +1,17 @@
+{
+  "name": "Open science fiction",
+  "items": [
+    {
+      "title": "Elephants Dream (2006)",
+      "description": "Blender Foundation · Creative Commons Attribution",
+      "poster": "https://archive.org/services/img/ElephantsDream",
+      "url": "https://download.blender.org/ED/elephantsdream-720-h264-st-aac.mov"
+    },
+    {
+      "title": "Tears of Steel (2012)",
+      "description": "Blender Foundation · Creative Commons Attribution",
+      "poster": "https://archive.org/services/img/tearsofsteel-4k.y4m.xz",
+      "url": "https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov"
+    }
+  ]
+}

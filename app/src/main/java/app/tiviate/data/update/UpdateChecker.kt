@@ -1,7 +1,14 @@
+// Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 package app.tiviate.data.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import app.tiviate.BuildConfig
+import java.security.MessageDigest
+import kotlinx.coroutines.ensureActive
+import okhttp3.CookieJar
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -13,18 +20,20 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 
-/** A newer Tiviate on GitHub Releases. */
-data class Release(val version: String, val apkUrl: String, val apkSize: Long, val notes: String)
+/** A newer Colossus TV on GitHub Releases. */
+data class Release(val version: String, val apkUrl: String, val apkSize: Long, val notes: String, val sha256: String = "")
 
 /**
  * Updates for sideloaded installs: asks the project's GitHub Releases for the latest version, downloads
  * its APK and hands it to the system installer. Nothing else is sent — just one request to GitHub.
  */
 object UpdateChecker {
-    const val LATEST_URL = "https://api.github.com/repos/Amitk2108/tiviate/releases/latest"
+    const val LATEST_URL = "https://api.github.com/repos/jtreal/Colossus-TV/releases/latest"
+    private const val ASSETS = "https://github.com/jtreal/Colossus-TV/releases/download/"
+    private const val MAX_APK = 200L * 1024 * 1024
     private const val DAY_MS = 24 * 3_600_000L
 
-    const val RELEASES_URL = "https://api.github.com/repos/Amitk2108/tiviate/releases?per_page=10"
+    const val RELEASES_URL = "https://api.github.com/repos/jtreal/Colossus-TV/releases?per_page=10"
 
     /**
      * True when [remote] is newer than [current]. Releases are x.y.z; test builds x.y.z-test.N (GitHub pre-releases), offered
@@ -51,7 +60,9 @@ object UpdateChecker {
     /** x.y.z → (numbers, null); x.y.z-test.N → (numbers, N); anything else → null. */
     private fun parts(v: String): Pair<List<Int>, Int?>? {
         val m = Regex("""^[vV]?(\d+(?:\.\d+)*)(?:-test\.(\d+))?$""").matchEntire(v.trim()) ?: return null
-        return m.groupValues[1].split('.').map { it.toInt() } to m.groupValues[2].takeIf { it.isNotEmpty() }?.toInt()
+        val version = m.groupValues[1].split('.').map { it.toIntOrNull() ?: return null }
+        val test = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { it.toIntOrNull() ?: return null }
+        return version to test
     }
 
     fun dueForCheck(enabled: Boolean, lastCheckAt: Long, nowMs: Long): Boolean = enabled && nowMs - lastCheckAt >= DAY_MS
@@ -71,56 +82,110 @@ object UpdateChecker {
 
     private fun release(o: JSONObject, testBuilds: Boolean): Release? {
         if (o.optBoolean("draft") || (o.optBoolean("prerelease") && !testBuilds)) return null
-        val tag = o.getString("tag_name").removePrefix("v")
+        val tag = o.getString("tag_name")
+        val version = tag.removePrefix("v")
+        if (tag != "v$version" || parts(version) == null || (!testBuilds && '-' in version)) return null
+        val expected = "Colossus-TV-$version-arm64.apk"
         val assets = o.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
-            if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
-                return Release(tag, a.getString("browser_download_url"), a.optLong("size"), o.optString("body"))
-            }
+            if (a.optString("name") != expected) continue
+            val url = a.optString("browser_download_url")
+            if (url != "$ASSETS$tag/$expected") continue
+            val length = a.optLong("size")
+            if (length !in 1L..MAX_APK) continue
+            val digest = a.optString("digest")
+            if (!Regex("sha256:[a-fA-F0-9]{64}").matches(digest)) continue
+            return Release(version, url, length, o.optString("body").take(3000), digest.substringAfter(':').lowercase())
         }
         return null
     }
 
+    // Never forward a provider cookie or accept a downgrade to an unencrypted download.
+    private fun client(http: OkHttpClient) = http.newBuilder()
+        .cookieJar(CookieJar.NO_COOKIES).followSslRedirects(false).build()
+
     suspend fun latest(http: OkHttpClient, testBuilds: Boolean = false): Release? = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder().url(if (testBuilds) RELEASES_URL else LATEST_URL).header("Accept", "application/vnd.github+json").build()
-            http.newCall(req).execute().use {
+            client(http).newCall(req).execute().use {
                 if (!it.isSuccessful) null else if (testBuilds) parseNewest(it.body.string(), testBuilds = true) else parseLatest(it.body.string())
             }
         }.getOrNull()
     }
 
-    /** Downloads the APK into the app's cache; [onProgress] gets 0–100. */
+    @Suppress("DEPRECATION")
+    private fun verifyPackage(context: Context, apk: File, version: String) {
+        val pm = context.packageManager
+        val modern = Build.VERSION.SDK_INT >= 28
+        val flags = if (modern) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        val update = checkNotNull(pm.getPackageArchiveInfo(apk.absolutePath, flags))
+        check(update.packageName == installed.packageName && update.versionName == version)
+        fun code(info: PackageInfo) = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        fun signers(info: PackageInfo) = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners.orEmpty().toSet()
+        } else info.signatures.orEmpty().toSet()
+        val expected = signers(installed)
+        check(code(update) > code(installed) && expected.isNotEmpty() && expected == signers(update))
+    }
+
+    /** Called only from Install. Reuse the verified cache after returning from the Android permission screen. */
     suspend fun download(context: Context, http: OkHttpClient, release: Release, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-        val file = File(dir, "Tiviate-${release.version}.apk")
-        http.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { resp ->
-            check(resp.isSuccessful) { "HTTP ${resp.code}" }
-            val total = resp.body.contentLength().takeIf { it > 0 } ?: release.apkSize
-            resp.body.byteStream().use { input ->
-                file.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    var done = 0L
-                    var last = -1
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        val pct = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
-                        if (pct != last) { last = pct; onProgress(pct) }
+        val version = release.version
+        check(BuildConfig.SELF_UPDATE && isNewer(version, BuildConfig.VERSION_NAME))
+        check(release.apkUrl == "${ASSETS}v$version/Colossus-TV-$version-arm64.apk")
+        check(release.apkSize in 1L..MAX_APK && release.sha256.matches(Regex("[a-f0-9]{64}")))
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val file = File(dir, "Colossus-TV-$version-arm64.apk")
+        dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
+        try {
+            if (file.length() != release.apkSize) {
+                val req = Request.Builder().url(release.apkUrl).build()
+                client(http).newCall(req).execute().use { response ->
+                    check(response.isSuccessful && response.request.url.isHttps)
+                    response.body.byteStream().use { input ->
+                        file.outputStream().use { out ->
+                            var count = 0L
+                            var last = -1
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                ensureActive()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                count += n
+                                check(count <= release.apkSize)
+                                out.write(buf, 0, n)
+                                val pct = (count * 99 / release.apkSize).toInt()
+                                if (pct != last) { last = pct; onProgress(pct) }
+                            }
+                        }
                     }
                 }
             }
-            if (release.apkSize > 0) check(file.length() == release.apkSize) { "Incomplete download" }
+            check(file.length() == release.apkSize)
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { stream ->
+                val chunk = ByteArray(65536)
+                while (true) {
+                    val n = stream.read(chunk)
+                    if (n < 0) break
+                    digest.update(chunk, 0, n)
+                }
+            }
+            check(digest.digest().joinToString("") { "%02x".format(it) } == release.sha256)
+            verifyPackage(context, file, version)
+            onProgress(100)
+            file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
         }
-        file
     }
 
     /**
      * Opens the system installer for [apk]. On Android 8+ the TV first needs "Install unknown apps" for
-     * Tiviate: when it isn't granted yet, that settings page opens instead and this returns false.
+     * Colossus TV: when it isn't granted yet, that settings page opens instead and this returns false.
      */
     fun install(context: Context, apk: File): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {

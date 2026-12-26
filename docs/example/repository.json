@@ -1,0 +1,15 @@
+{
+  "name": "Open films",
+  "sources": [
+    {
+      "name": "Open animation",
+      "type": "catalog",
+      "url": "animation.json"
+    },
+    {
+      "name": "Open science fiction",
+      "type": "catalog",
+      "url": "science-fiction.json"
+    }
+  ]
+}

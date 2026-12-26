@@ -18,17 +18,19 @@ android {
         applicationId = if (testbed) "tv.colossus.guide.testbed" else "tv.colossus.guide"
         minSdk = 24
         targetSdk = 35
-        versionCode = 79
+        versionCode = 80
         ndk { abiFilters += "arm64-v8a" }
-        versionName = "1.0.0"
+        versionName = "1.1.0"
         resValue("string", "app_name", if (testbed) "Colossus QA" else "Colossus TV")
         testInstrumentationRunner = "app.tiviate.TiviateTestRunner"
         // Each instrumented test runs in a fresh process with cleared app data.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
-        // Colossus TV installs updates manually, using the same signing key.
+        // Only the production release can request an Android package update.
         buildConfigField("boolean", "SELF_UPDATE", "false")
         buildConfigField("boolean", "PLAY", "false")
     }
+
+    if (!testbed) sourceSets["release"].manifest.srcFile("src/updater/AndroidManifest.xml")
 
     // No Google-encrypted dependency list in the APK: F-Droid and IzzyOnDroid reject it.
     dependenciesInfo {
@@ -53,6 +55,7 @@ android {
 
     buildTypes {
         release {
+            buildConfigField("boolean", "SELF_UPDATE", (!testbed).toString())
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             isShrinkResources = false

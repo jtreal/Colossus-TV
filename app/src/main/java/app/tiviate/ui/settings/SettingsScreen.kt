@@ -2738,23 +2738,30 @@ private fun UpdateRows() {
     val settings by graph.settings.settings.collectAsStateWithLifecycle(graph.settings.latest)
     var checking by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
-    NavRow(if (checking) t("Updating…") else t("Check for updates"), {
+    NavRow(if (checking) "Checking GitHub…" else t("Check for updates"), {
             if (checking) return@NavRow
             checking = true
             result = null
             scope.launch {
-                val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http, settings.testBuilds)
+                val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
                 checking = false
                 result = when {
-                    latest == null -> t("Couldn't check for updates")
-                    app.tiviate.data.update.UpdateChecker.isNewer(latest.version, BuildConfig.VERSION_NAME, settings.testBuilds) -> { app.tiviate.ui.components.UpdatePrompt.release = latest; null }
-                    else -> t("You have the latest version")
+                    latest == null -> "Could not check Colossus TV releases. Please try again later."
+                    app.tiviate.data.update.UpdateChecker.isNewer(latest.version, BuildConfig.VERSION_NAME) -> {
+                        app.tiviate.ui.components.UpdatePrompt.release = latest
+                        null
+                    }
+                    else -> "Colossus TV " + BuildConfig.VERSION_NAME + " is up to date"
                 }
             }
-        }, tag = "about_check_updates", caption = result)
-    ToggleRow(t("Check for updates automatically"), settings.checkUpdates, { scope.launch { graph.settings.update { it.copy(checkUpdates = !it.checkUpdates) } } }, tag = "setting_check_updates")
+        }, tag = "about_check_updates", caption = result ?: "Latest stable release from jtreal/Colossus-TV on GitHub")
+    ToggleRow(t("Check for updates automatically"), settings.checkUpdates, {
+        scope.launch {
+            graph.settings.update { it.copy(checkUpdates = !it.checkUpdates, lastUpdateCheck = 0L) }
+        }
+    }, tag = "setting_check_updates", caption = "Check at launch up to once a day. Choose Install to download the update.")
     ToggleRow(t("Show what's new after an update"), settings.whatsNew, { scope.launch { graph.settings.update { it.copy(whatsNew = !it.whatsNew) } } }, tag = "setting_whats_new", caption = t("A few lines about the new version, once, the first time it opens."))
-    ToggleRow(t("Test builds"), settings.testBuilds, { scope.launch { graph.settings.update { it.copy(testBuilds = !it.testBuilds) } } }, tag = "setting_test_builds", caption = t("Early versions with the newest fixes, before the release. They can have new bugs; the next release replaces them."))
+
 }
 
 /**

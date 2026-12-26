@@ -1,3 +1,4 @@
+// Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 package app.tiviate.ui.welcome
 
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,8 @@ fun SyncingScreen(playlistId: Long, isEdit: Boolean = false) {
     var failure by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
 
+    val form = app.tiviate.ui.LocalFormFactor.current
+    val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
     LaunchedEffect(attempt) {
         failure = null
         val opened = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -59,7 +62,10 @@ fun SyncingScreen(playlistId: Long, isEdit: Boolean = false) {
             graph.settings.update { it.copy(activePlaylistId = playlistId, lastChannelKey = null, lastGroup = null) }
             graph.player.stop()
             nav.replaceAll(Screen.Player)
-            if (graph.settings.settings.first().let { !it.startFullscreen && it.guideScreen }) nav.push(Screen.Guide)
+            if (graph.settings.settings.first().let { !it.startFullscreen && it.guideScreen }) {
+                if (app.tiviate.ui.usesPhoneLayout(form, portrait)) nav.push(Screen.Guide)
+                else nav.replaceAll(Screen.Home)
+            }
         }
     }
 

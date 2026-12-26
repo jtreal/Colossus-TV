@@ -1,3 +1,4 @@
+// Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 package app.tiviate.ui.components
 
 import androidx.compose.foundation.background
@@ -70,16 +71,16 @@ fun UpdateDialog(release: Release, onClose: () -> Unit) {
             message?.let { Text(it, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize)) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(t("Install"), {
-                    if (progress != null && progress!! < 100) return@ActionButton
+                    if (progress != null) return@ActionButton
                     scope.launch {
                         runCatching {
                             progress = 0
                             val apk = UpdateChecker.download(context, graph.http, release) { progress = it }
                             if (!UpdateChecker.install(context, apk)) {
-                                message = t("Allow Tiviate to install apps, then press Install again.") +
-                                    "\n" + t("Fire TV: Settings → My Fire TV → Developer options → Install unknown apps → Tiviate.")
+                                message = "Allow Colossus TV to request installation in Android settings, then choose Install again."
                             }
-                        }.onFailure { progress = null; message = t("Couldn't check for updates") }
+                        }.onFailure { message = "Could not download, verify or open this update. Please try again later." }
+                        progress = null
                     }
                 }, modifier = Modifier.focusRequester(install), primary = true, tag = "update_install")
                 ActionButton(t("Later"), {

@@ -329,8 +329,8 @@ data class AppSettings(
     val hiddenMenuEntries: Set<String> = emptySet(),
     /** Subtitles on by default when the channel's sound is English (Hindi and other channels stay off). */
     val englishSubtitles: Boolean = true,
-    /** Look for a new Tiviate on GitHub Releases once a day. */
-    val checkUpdates: Boolean = true,
+    /** Opt-in only. The old upstream flag defaulted to true and does not represent consent. */
+    val checkUpdates: Boolean = false,
     /** "Test builds": pre-releases with the newest fixes are offered too (a report's fix early). */
     val testBuilds: Boolean = false,
     /** After an update, a short list of what's new in it (assets/whats_new.json). */
@@ -1007,7 +1007,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         hiddenMenuEntries = p[HIDDEN_MENU] ?: emptySet(),
         preferSurround = p[PREFER_SURROUND] ?: false,
         englishSubtitles = p[ENGLISH_SUBTITLES] ?: true,
-        checkUpdates = p[CHECK_UPDATES] ?: true,
+        checkUpdates = p[CHECK_UPDATES] ?: false,
         testBuilds = p[TEST_BUILDS] ?: false,
         whatsNew = p[WHATS_NEW] ?: true,
         seenVersionCode = p[SEEN_VERSION] ?: 0,
@@ -1271,7 +1271,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val HIDDEN_MENU = stringSetPreferencesKey("hidden_menu_entries")
         private val PREFER_SURROUND = booleanPreferencesKey("prefer_surround")
         private val ENGLISH_SUBTITLES = booleanPreferencesKey("english_subtitles")
-        private val CHECK_UPDATES = booleanPreferencesKey("check_updates")
+        private val CHECK_UPDATES = booleanPreferencesKey("colossus_check_updates")
         private val TEST_BUILDS = booleanPreferencesKey("test_builds")
         private val WHATS_NEW = booleanPreferencesKey("whats_new")
         private val SEEN_VERSION = intPreferencesKey("seen_version_code")

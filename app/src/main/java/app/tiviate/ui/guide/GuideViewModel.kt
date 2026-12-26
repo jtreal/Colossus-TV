@@ -1,3 +1,4 @@
+// Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 package app.tiviate.ui.guide
 
 import androidx.compose.runtime.mutableStateMapOf
@@ -72,24 +73,24 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
     private val loadedTo = HashMap<String, Long>()
 
     /** Called each time the guide opens: picks up the active playlist, group and playing channel. */
-    fun open() {
+    fun open(requestedGroup: Category? = null) {
         _ready.value = false
         viewModelScope.launch {
             val settings = graph.settings.settings.first()
             val pid = settings.activePlaylistId ?: return@launch
             val p = graph.playlists.get(pid) ?: return@launch
-            _category.value = if (settings.favoritesOnly) Category.Favorites else repo.restoreGroup(pid, settings.lastGroup)
+            _category.value = if (settings.favoritesOnly) Category.Favorites else requestedGroup ?: repo.restoreGroup(pid, settings.lastGroup)
             savedGroup = settings.lastGroup
             _playlist.value = p
             // Nothing starts by itself: the guide opens on the playing channel, or the last watched one; OK plays it.
             val focusOn = graph.player.current.value ?: settings.lastChannelKey?.let { repo.byKey(pid, it) }
             // Played from Search or Sports, the channel can be in another group than the one the guide reopens on (owner,
             // 15 Dec: Back from a news channel showed Movies' first row): the guide opens on its own group then, else on All.
-            if (focusOn != null && focusOn.playlistId == pid && !settings.favoritesOnly && !repo.contains(pid, _category.value, focusOn)) {
+            if (requestedGroup == null && focusOn != null && focusOn.playlistId == pid && !settings.favoritesOnly && !repo.contains(pid, _category.value, focusOn)) {
                 val own = focusOn.groupName?.takeIf { it.isNotBlank() }?.let { Category.Group(it) }
                 listOfNotNull(own, Category.All).firstOrNull { repo.contains(pid, it, focusOn) }?.let { _category.value = it }
             }
-            initialRow = focusOn?.let { repo.positionOf(pid, _category.value, it) } ?: 0
+            initialRow = focusOn?.takeIf { requestedGroup == null }?.let { repo.positionOf(pid, _category.value, it) } ?: 0
             // Guide about to run out (provider publishes day by day): fetch it again in the background.
             graph.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.playlists.refreshGuideIfRunningOut(pid) }
             _ready.value = true

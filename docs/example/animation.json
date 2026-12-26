@@ -1,0 +1,23 @@
+{
+  "name": "Open animation",
+  "items": [
+    {
+      "title": "Big Buck Bunny (2008)",
+      "description": "Blender Foundation · Creative Commons Attribution",
+      "poster": "https://archive.org/services/img/BigBuckBunny_124",
+      "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+    },
+    {
+      "title": "Sintel (2010)",
+      "description": "Blender Foundation · Creative Commons Attribution",
+      "poster": "https://archive.org/services/img/Sintel",
+      "url": "https://archive.org/download/Sintel/sintel-2048-stereo.mp4"
+    },
+    {
+      "title": "Cosmos Laundromat (2015)",
+      "description": "Blender Foundation · Creative Commons Attribution",
+      "poster": "https://archive.org/services/img/CosmosLaundromatFirstCycle",
+      "url": "https://archive.org/download/CosmosLaundromatFirstCycle/Cosmos%20Laundromat%20-%20First%20Cycle%20%281080p%29.mp4"
+    }
+  ]
+}

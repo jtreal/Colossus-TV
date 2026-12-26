@@ -1,3 +1,4 @@
+// Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 package app.tiviate.ui
 
 import androidx.compose.runtime.mutableStateListOf
@@ -8,6 +9,8 @@ import app.tiviate.data.db.PlaylistType
 sealed interface Screen {
     data object Loading : Screen
     data object Welcome : Screen
+    data object Home : Screen
+    data object OnDemand : Screen
     /** Adds a playlist, or edits the one with [editId]. */
     data class AddPlaylist(val type: PlaylistType, val editId: Long? = null) : Screen
     /** [isEdit]: reloading a playlist the viewer edited (it must never be deleted from here). */
