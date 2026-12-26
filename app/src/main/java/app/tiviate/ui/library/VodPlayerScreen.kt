@@ -298,7 +298,7 @@ fun VodPlayerScreen(item: VodPlay) {
             }
             playback.isBuffering && !playback.isPaused -> Box(Modifier.align(Alignment.Center)) { Spinner(48.dp) }
         }
-        if (controls && picker == null && app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET)
+        if ((controls || playback.issue != null || picker != null) && app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET)
             app.tiviate.ui.glass.TabletBack(Modifier.align(Alignment.TopStart).padding(18.dp))
         if (controls && picker != "subtitle_sync") {
             Column(

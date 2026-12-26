@@ -504,11 +504,14 @@ private fun GuideScreenBody() {
     LaunchedEffect(side == SideNav.RAIL || side == SideNav.GROUPS) {
         if (side != SideNav.GRID) playlist?.id?.let { pid -> graph.channels.warmSportsAndRadar(pid, settings.showSports && hasGuide, settings.showRadar && hasGuide && !kids) }
     }
-    Row(Modifier.fillMaxSize()) {
+    if (tablet && side != SideNav.GRID) {
+        app.tiviate.ui.glass.TabletBack(Modifier.padding(start=12.dp,top=5.dp)) { side=SideNav.GRID }
+    }
+    Row(Modifier.fillMaxSize().padding(top=if (tablet && side != SideNav.GRID) 57.dp else 0.dp)) {
     if (tablet && side == SideNav.GRID) {
         ColossusRail(
             favourite = category == Category.Favorites, allowGroups = !settings.favoritesOnly && settings.showFavoritesGroup,
-            movies = libraryCount > 0, kids = kids,
+            kids = kids,
             onMenu = { side = SideNav.RAIL },
             onGroups = { side = SideNav.GROUPS },
             onStars = {
@@ -530,7 +533,8 @@ private fun GuideScreenBody() {
                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
                     onTv = { side = SideNav.GROUPS },
                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
-                    onLibrary = if (libraryCount > 0 && !kids) ({ side = SideNav.GRID; GuideLaunch.menuOnLibrary = true; nav.push(Screen.Library) }) else null,
+                    onOnlineSources = if (!kids) ({ side = SideNav.GRID; nav.push(Screen.OnlineSources) }) else null,
+                    onLibrary = if (!kids) ({ side = SideNav.GRID; GuideLaunch.menuOnLibrary = true; nav.push(Screen.Library) }) else null,
                     onRecordings = { side = SideNav.GRID; nav.push(Screen.Recordings) },
                     onSports = if (settings.showSports && (hasGuide || settings.sports.sportsScores)) ({ side = SideNav.GRID; nav.push(Screen.Sports) }) else null,
                     onRadar = if (settings.showRadar && hasGuide && !kids) ({ side = SideNav.GRID; nav.push(Screen.Radar) }) else null,

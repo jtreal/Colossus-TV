@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PlaylistDao {
+    @Query("SELECT * FROM playlist WHERE id = :id") fun getBlocking(id: Long): PlaylistEntity?
     @Insert suspend fun insert(p: PlaylistEntity): Long
     @Update suspend fun update(p: PlaylistEntity)
 

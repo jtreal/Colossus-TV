@@ -1,6 +1,6 @@
 # Colossus TV privacy
 
-Updated 26 December 2026 for Colossus TV 1.2.1.
+Updated 26 December 2026 for Colossus TV 1.3.0.
 
 ## Playlists and viewing
 
@@ -14,11 +14,15 @@ Treat exported backups as private. They can include playlist addresses, account 
 
 The shared Tiviate sync-code server and developer report relay are disabled. **Send logs** opens Android's share menu. Check the text for private information before sending it to anyone.
 
-## On-demand sources
+## Online Sources
 
 Your source addresses, bookmarks and Jellyfin session tokens are stored locally with an Android Keystore key. The player sends login details directly to the Jellyfin address you enter and stores the resulting session token without retaining your password. Use HTTPS. HTTP exposes credentials and streams to people who can observe your network. Remove the source to forget the connection on this device. You can revoke the session separately on your Jellyfin server.
 
-Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The on-demand library is local to the installation and shared between adult profiles.
+Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The Online Sources library is local to the installation and shared between adult profiles.
+
+Choosing a built-in provider sends the requests you make, including searches, to that provider and its associated hosts. Embedded playback can load third-party JavaScript and web content, which can use WebView cookies and storage. Colossus TV does not import another app’s sessions or extensions.
+
+Proxying is off by default. The proxy address and optional credentials are encrypted with the local source settings. Automatic mode contacts the destination directly before trying your proxy on supported errors. Manual mode starts with the proxy. Jellyfin is excluded unless you enable **Include Jellyfin**. A proxy operator can see your network address, destinations and unencrypted traffic. HTTP proxy credentials can be exposed on the connection to the proxy even when the destination uses HTTPS. Use only a trusted proxy and network. Choose **Clear proxy** and then **Save settings** to forget the proxy.
 
 ## Updates
 

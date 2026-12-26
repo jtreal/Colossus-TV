@@ -123,7 +123,11 @@ fun LibraryScreen() {
     // The playlist in use, or the one beside it with the films (Reddit, n8th8n).
     val shownPid by remember(settings.activePlaylistId) { graph.library.libraryPlaylist(settings.activePlaylistId) }.collectAsStateWithLifecycle(-1L)
     // -1: not looked up yet; null: no playlist has films, so the one in use (its tabs say they're empty, and why).
-    val pid = (if (shownPid == -1L) return else shownPid) ?: settings.activePlaylistId ?: return
+    val pid = (if (shownPid == -1L) return else shownPid) ?: settings.activePlaylistId
+    if (pid == null) {
+        app.tiviate.ui.glass.SubscriptionSetup()
+        return
+    }
     var seriesTab by LibraryTab::series
     // My list's own tab: its titles and Continue watching only, nothing asked of the provider; Movies and Series show all.
     // Each visit opens on it when My list has titles (back from a title, the tab stays as it was).
@@ -174,14 +178,14 @@ fun LibraryScreen() {
                         Box(Modifier.size(46.dp).background(Tokens.Cyan.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                             androidx.tv.material3.Icon(Icons.Rounded.Movie, contentDescription = null, tint = Tokens.Cyan, modifier = Modifier.size(24.dp))
                         }
-                        Text(t("Movies & Series"), modifier = Modifier.padding(start = 4.dp, end = 12.dp), style = TextStyle(color = Tokens.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp))
+                        Text("On Demand", modifier = Modifier.padding(start = 4.dp, end = 12.dp), style = TextStyle(color = Tokens.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp))
                     }
                     // Left on the first tab led nowhere (a viewer's email): it opens the groups and the menu too.
                     val leftOpens = if (tv) Modifier.onPreviewKeyEvent { e ->
                         (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft).also { if (it) openDrawer(fromTabs = true) }
                     } else Modifier
                     // Phones: the bottom bar's Movies and Series tabs pick the tab; the page says which it is.
-                    if (phone) Text(if (seriesTab) t("Series") else t("Movies"), modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = Tokens.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp))
+                    if (phone) Text(if (seriesTab) "On Demand · Series" else "On Demand · Movies", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = Tokens.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp))
                     else {
                         if (hasList) Chip(t("My list"), savedTab, "library_tab_mylist", Modifier.focusRequester(first).then(leftOpens)) { savedChoice = true }
                         Chip(t("Movies"), !savedTab && !seriesTab, "library_tab_movies", if (hasList) Modifier else Modifier.focusRequester(first).then(leftOpens)) { savedChoice = false; seriesTab = false }
@@ -283,6 +287,7 @@ private fun LibraryDrawer(pid: Long, series: Boolean, onClose: () -> Unit) {
             },
             onSettings = { go(Screen.Settings) },
             onLibrary = onClose,
+            onOnlineSources = { go(Screen.OnlineSources) },
             onRecordings = { go(Screen.Recordings) },
             onSports = if (settings.showSports && (hasGuide || settings.sports.sportsScores)) ({ go(Screen.Sports) }) else null,
             onRadar = if (settings.showRadar && hasGuide) ({ go(Screen.Radar) }) else null,
@@ -554,6 +559,8 @@ private fun EmptyLibrary(pid: Long, series: Boolean) {
             if (series) t("This playlist has no series yet.") else t("This playlist has no films yet."),
             style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold),
         )
+        Text("On Demand uses your IPTV subscription. Refresh your playlist if films or series have been added.",
+            style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
         problems[pid]?.let {
             Text(tf("The provider's list could not be loaded: %s", it), modifier = Modifier.testTag("library_problem"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
         }

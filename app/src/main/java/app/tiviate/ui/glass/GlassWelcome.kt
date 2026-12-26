@@ -57,7 +57,8 @@ internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> 
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         Wordmark(compact)
-                        Pill("On demand", Icons.Rounded.Movie, small = true) { nav.push(Screen.OnDemand) }
+                        Pill("On Demand", Icons.Rounded.Movie, small = true) { nav.push(Screen.Library) }
+                        Pill("Online Sources", Icons.Rounded.Public, small = true) { nav.push(Screen.OnlineSources) }
                     }
                     Clock(TextStyle(fontSize = if (compact) 17.sp else 20.sp, fontWeight = FontWeight.Medium, color = Color.White))
                 }
@@ -97,6 +98,30 @@ internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> 
                     GlassTile(3, Icons.Rounded.Router, t("Stalker portal"), "Use a URL and MAC", Modifier.weight(1f).height(tile).testTag("welcome_stalker"), compact) { nav.push(Screen.AddPlaylist(PlaylistType.STALKER)) }
                 }
             }
+        }
+    }
+}
+
+/** On Demand before an IPTV subscription has been added. */
+@Composable
+internal fun SubscriptionSetup() {
+    val nav = LocalNavigator.current
+    val tablet = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET
+    Column(Modifier.fillMaxSize().background(GlassBackdrop).verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (!tablet) TabletBack { nav.back() }
+        Copy("On Demand",30)
+        Copy("Connect your IPTV subscription for Live TV, movies and TV series. Your provider determines which titles are available.",18,
+            Modifier.widthIn(max = 660.dp),colour = Mist,lines = 5)
+        val first = FocusRequester()
+        Pill("Xtream Codes",Icons.Rounded.Dns,true,true,Modifier.focusRequester(first)) {
+            nav.push(Screen.AddPlaylist(app.tiviate.data.db.PlaylistType.XTREAM))
+        }
+        Pill("M3U link",Icons.Rounded.Link,small=true) { nav.push(Screen.AddPlaylist(app.tiviate.data.db.PlaylistType.M3U_URL)) }
+        Pill("Playlist file",Icons.Rounded.Folder,small=true) { nav.push(Screen.AddPlaylist(app.tiviate.data.db.PlaylistType.M3U_FILE)) }
+        Pill("Stalker portal",Icons.Rounded.Tv,small=true) { nav.push(Screen.AddPlaylist(app.tiviate.data.db.PlaylistType.STALKER)) }
+        if (app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TV) {
+            androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
         }
     }
 }

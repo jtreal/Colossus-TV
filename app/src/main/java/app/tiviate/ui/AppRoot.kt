@@ -67,7 +67,7 @@ fun AppRoot() {
     LaunchedEffect(portrait) { if (portrait) app.tiviate.ui.phone.Rotation.markUpright(context) }
     // Fullscreen video on a phone or tablet (the Live screen held sideways): no system bars.
     val immersive = formFactor != FormFactor.TV &&
-        ((formFactor == FormFactor.TABLET && !portrait && nav.current in setOf(Screen.Home, Screen.Guide, Screen.Welcome, Screen.OnDemand)) ||
+        ((formFactor == FormFactor.TABLET && !portrait && nav.current in setOf(Screen.Home, Screen.Guide, Screen.Welcome, Screen.OnlineSources)) ||
             (nav.current == Screen.Player && !(phoneLayout && portrait)) || nav.current is Screen.VodPlayer || nav.current == Screen.MultiView)
     // "Show the status bar when the phone is upright" off (GitHub #73, Sofiane by email): hidden on every screen, kept hidden
     // after fullscreen video too (showing all bars on the way back brought it back).
@@ -354,15 +354,18 @@ fun AppRoot() {
                 keptStates += key
                 libraryStates.SaveableStateProvider(key, content)
             }
-            val topBack = formFactor == FormFactor.TABLET && !portrait &&
-                nav.current !in setOf(Screen.Home, Screen.OnDemand, Screen.Guide, Screen.Welcome, Screen.Player, Screen.Loading) &&
+            // Keep tablet navigation reachable when the same screen switches to the portrait layout.
+            // Full-screen players and Online Sources handle their own nested Back actions.
+            val topBack = formFactor == FormFactor.TABLET &&
+                nav.current !in setOf(Screen.Home, Screen.OnlineSources, Screen.Player, Screen.Loading) &&
+                (nav.current != Screen.Welcome || nav.canGoBack) && (nav.current != Screen.Guide || portrait) &&
                 nav.current !is Screen.VodPlayer
             if (topBack) app.tiviate.ui.glass.TabletBack(Modifier.padding(start = 15.dp, top = 5.dp))
             Box(Modifier.fillMaxSize().padding(top = if (topBack) 57.dp else 0.dp)) {
             when (val screen = nav.current) {
                 Screen.Loading -> Unit
                 Screen.Welcome -> WelcomeScreen()
-                Screen.OnDemand -> app.tiviate.ui.demand.OnDemand()
+                Screen.OnlineSources -> app.tiviate.ui.demand.OnlineSources()
                 Screen.Home -> Kept(screen) { app.tiviate.ui.glass.GlassHome() }
                 is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                 is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)

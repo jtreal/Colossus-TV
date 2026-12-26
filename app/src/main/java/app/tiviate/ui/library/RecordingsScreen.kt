@@ -53,7 +53,8 @@ fun RecordingsScreen() {
     val context = LocalContext.current
     val recordings by remember { graph.db.recordings().observeAll() }.collectAsStateWithLifecycle(emptyList())
     val first = remember { FocusRequester() }
-    LaunchedEffect(recordings.isNotEmpty()) { focusSoon(first) }
+    val tablet = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET
+    LaunchedEffect(recordings.isNotEmpty(), tablet) { if (!tablet || recordings.isNotEmpty()) focusSoon(first) }
     // GitHub #191: a delete can take a while on a USB drive; the row says so instead of looking stuck.
     var deleting by remember { mutableStateOf(emptySet<Long>()) }
     // GitHub #105: a copy to Download (a big file takes a while), and where it went or why not.
@@ -81,7 +82,7 @@ fun RecordingsScreen() {
                 t("Nothing recorded yet. In the TV guide, long-press OK on a programme and pick Record; while watching, open the options and pick Record."),
                 style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
             )
-            ActionButton(t("Back"), { nav.back() }, Modifier.focusRequester(first))
+            if (!tablet) ActionButton(t("Back"), { nav.back() }, Modifier.focusRequester(first))
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = ListFocusRoom) {
             itemsIndexed(recordings, key = { _, r -> r.id }) { i, r ->

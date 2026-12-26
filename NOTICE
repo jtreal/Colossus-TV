@@ -1,7 +1,7 @@
-Colossus TV 1.2.1
+Colossus TV 1.3.0
 Modified on 26 December 2026 from https://github.com/Amitk2108/tiviate/tree/v0.9.28
 Changes include the app identity, artwork, responsive layouts, TV remote navigation, touch guide, service
-configuration, universal Android build, updater, on-demand sources, documentation and local sample feed.
+configuration, universal Android build, updater, IPTV library, Online Sources and proxy settings, documentation and local sample feed.
 The harbour and genre artwork for this edition was generated for Colossus TV using OpenAI image generation.
 Distributed under GNU GPL version 3. The original notice follows.
 
@@ -12,7 +12,9 @@ Licensed under the GNU General Public License, version 3 (see LICENSE).
 This product includes software developed by third parties:
 
 - AndroidX (Media3/ExoPlayer, Compose, Compose for TV, Room, WorkManager, DataStore, Paging,
-  Lifecycle, Activity, Core, ProfileInstaller) — Apache License 2.0 — The Android Open Source Project
+  Lifecycle, Activity, Core, WebKit, ProfileInstaller) — Apache License 2.0 — The Android Open Source Project
+- Yūzōnō anime-extensions and Anikku contributors — Apache License 2.0 (see app/src/providers/NOTICE and LICENSE)
+- jsoup — MIT License — Jonathan Hedley (see app/src/main/assets/licenses/jsoup-MIT.txt)
 - OkHttp, Okio, Moshi — Apache License 2.0 — Square, Inc.
 - Coil — Apache License 2.0 — Coil Contributors
 - Kotlin standard library and kotlinx.coroutines — Apache License 2.0 — JetBrains s.r.o.

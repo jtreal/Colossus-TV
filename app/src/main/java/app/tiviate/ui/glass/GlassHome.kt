@@ -72,7 +72,6 @@ internal fun GlassHome() {
         return
     }
     val kids by graph.profiles.kidsOn.collectAsStateWithLifecycle(true)
-    val library by remember(id) { graph.library.shownCount(id) }.collectAsStateWithLifecycle(0)
     val playlist by produceState<app.tiviate.data.db.PlaylistEntity?>(null, id) { value = graph.playlists.get(id) }
     val groups by remember(id) { graph.channels.groups(id) }.collectAsStateWithLifecycle(emptyList())
     val stars by remember(id) { graph.channels.favoriteKeys(id) }.collectAsStateWithLifecycle(emptySet())
@@ -280,12 +279,14 @@ internal fun GlassHome() {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (small) 9.dp else 18.dp)) {
                 Wordmark(small)
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Tab("Home", category == Category.All || s.favoritesOnly, small) { choose(Category.All) }
+                    Tab("Live TV", category == Category.All || s.favoritesOnly, small) { choose(Category.All) }
                     Tab(t("TV guide"), false, small) { guide() }
-                    if (!kids) Tab("On demand", false, small) { nav.push(Screen.OnDemand) }
+                    if (!kids) {
+                        Tab("On Demand", false, small) { nav.push(Screen.Library) }
+                        Tab("Online Sources", false, small) { nav.push(Screen.OnlineSources) }
+                    }
                     if (s.showFavoritesGroup && !s.favoritesOnly) Tab(t("Favourites"), category == Category.Favorites, small) { choose(Category.Favorites) }
                     if (!kids) {
-                        if (library > 0) Tab(t("Movies & Series"), false, small) { nav.push(Screen.Library) }
                         Tab(t("Recordings"), false, small) { nav.push(Screen.Recordings) }
                         Tab(t("Multi-view"), false, small) { nav.push(Screen.MultiView) }
                     }

@@ -1,6 +1,7 @@
 package app.tiviate.data
 
 import androidx.room.withTransaction
+import app.tiviate.data.sync.M3uLibrary
 import app.tiviate.core.xtream.XtreamCredentials
 import app.tiviate.core.xtream.XtreamDetails
 import app.tiviate.core.xtream.XtreamEpisode
@@ -85,7 +86,7 @@ class LibraryRepository(
     /** With [offline], only what was kept before (nothing: empty details), the provider isn't asked. */
     suspend fun movieDetails(p: PlaylistEntity, streamId: Long, offline: Boolean = false): XtreamDetails = withContext(Dispatchers.IO) {
         // shortcut: a portal's film list has no separate details call here; the page shows what the list gave.
-        if (p.type == PlaylistType.STALKER) return@withContext XtreamDetails()
+        if (p.type == PlaylistType.STALKER || M3uLibrary.isPlain(p)) return@withContext XtreamDetails()
         // Kept a week (a film on My list: for good): the home's large picture and the film's page show at once.
         val key = "${p.id}|$streamId"
         val now = System.currentTimeMillis()
@@ -110,6 +111,7 @@ class LibraryRepository(
      * episodes in the database until the provider adds new ones, so it is asked once per change.
      */
     suspend fun seriesInfo(p: PlaylistEntity, seriesId: Long, client: OkHttpClient = http): XtreamSeriesInfo = withContext(Dispatchers.IO) {
+        if (M3uLibrary.isPlain(p)) return@withContext M3uLibrary.series(db,p.id,seriesId)
         val saved = p.type != PlaylistType.STALKER && db.vod().isMarked(p.id, seriesKey(seriesId), MY_LIST).first()
         val prefix = "${p.id}|$seriesId|"
         val lastModified = db.vod().seriesItem(p.id, seriesId)?.lastModified
@@ -139,7 +141,9 @@ class LibraryRepository(
     }
 
     fun moviePlay(p: PlaylistEntity, m: MovieEntity, startAtMs: Long) =
-        if (p.type == PlaylistType.STALKER) {
+        if (M3uLibrary.isPlain(p)) {
+            VodPlay(p.id, movieKey(m.streamId), m.name, m.poster, m.extension, null, startAtMs, p.userAgent)
+        } else if (p.type == PlaylistType.STALKER) {
             // A portal film keeps the portal's command where an Xtream film keeps its file type (GitHub #108).
             VodPlay(p.id, movieKey(m.streamId), m.name, m.poster, app.tiviate.data.stalker.StalkerLinks.vod(p.id, m.extension), null, startAtMs, portalAgent(p))
         } else {
@@ -148,7 +152,11 @@ class LibraryRepository(
 
     fun episodePlay(p: PlaylistEntity, seriesId: Long, seriesName: String, e: XtreamEpisode, poster: String?, startAtMs: Long) = VodPlay(
         p.id, episodeKey(e.id), "$seriesName · S${e.season} E${e.episode} · ${e.title}", e.image ?: poster,
-        if (p.type == PlaylistType.STALKER) app.tiviate.data.stalker.StalkerLinks.vod(p.id, e.extension, e.episode) else XtreamUrls.episode(creds(p), e.id, e.extension),
+        when {
+            M3uLibrary.isPlain(p) -> e.extension
+            p.type == PlaylistType.STALKER -> app.tiviate.data.stalker.StalkerLinks.vod(p.id, e.extension, e.episode)
+            else -> XtreamUrls.episode(creds(p), e.id, e.extension)
+        },
         seriesId, startAtMs, if (p.type == PlaylistType.STALKER) portalAgent(p) else p.userAgent,
         seriesName = seriesName, season = e.season, episode = e.episode,
     )

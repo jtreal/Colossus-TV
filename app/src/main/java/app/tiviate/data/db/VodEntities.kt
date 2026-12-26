@@ -129,6 +129,10 @@ object VodSort {
 
 @Dao
 interface VodDao {
+    @Upsert fun putM3uPage(row: MetaCacheEntity)
+    @Query("DELETE FROM meta_cache WHERE kind = 'm3u_episodes' AND query LIKE :prefix || '%'")
+    fun clearM3uEpisodes(prefix: String)
+
     @Upsert fun upsertMoviesBlocking(rows: List<MovieEntity>)
     @Upsert fun upsertSeriesBlocking(rows: List<SeriesEntity>)
 

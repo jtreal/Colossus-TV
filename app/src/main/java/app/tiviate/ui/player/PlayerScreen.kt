@@ -223,7 +223,7 @@ fun PlayerScreen() {
             // and Back from it returns to the channel (Reddit, Vincenz-G).
             if (settings.guideScreen || hasGuide) OptionItem("option_guide", t("TV guide"), null) { vm.close(); showGuide() } else null,
             // Discussion #15 (MagedShahen-0o0): with the guide turned off, Movies & Series was hard to reach on a TV.
-            if (libraryCount > 0 && !kidsOn) OptionItem("option_library", t("Movies & Series"), null) { vm.close(); nav.push(Screen.Library) } else null,
+            if (!kidsOn) OptionItem("option_library", "On Demand", null) { vm.close(); nav.push(Screen.Library) } else null,
             // Reddit (polfrey1, Realistic-Balance310): recordings were only in the guide's side menu, and people didn't find them.
             if (hasRecordings.isNotEmpty() && !kidsOn) OptionItem("option_recordings", t("Recordings"), null) { vm.close(); nav.push(Screen.Recordings) } else null,
             // Phones: a tap opens this menu straight away (GitHub #48), so leaving fullscreen is one of its first cards.
@@ -819,10 +819,15 @@ fun PlayerScreen() {
             }
         }
         if (formFactor == app.tiviate.ui.FormFactor.TABLET && !inPip &&
-            (overlay == Overlay.Banner || overlay == Overlay.Options || overlay is Overlay.Panel)) {
+            (overlay != Overlay.None || playback.error != null)) {
             app.tiviate.ui.glass.TabletBack(Modifier.align(Alignment.TopStart).padding(18.dp)) {
-                vm.close()
-                if (nav.previous == Screen.Home) nav.back() else showGuide()
+                when {
+                    sheet != null -> sheet = null
+                    overlay is Overlay.Picker -> vm.open(Overlay.Options)
+                    overlay != Overlay.Banner && !inFullscreen -> vm.close()
+                    phoneFullscreen -> leaveFullscreen()
+                    else -> { vm.close(); if (nav.canGoBack) nav.back() else showGuide() }
+                }
             }
         }
         if (numberText.isNotEmpty()) NumberBadge(numberText)

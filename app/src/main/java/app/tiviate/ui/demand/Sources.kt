@@ -8,6 +8,7 @@ import android.util.Base64
 import app.tiviate.BuildConfig
 import app.tiviate.core.m3u.M3uParser
 import java.io.IOException
+import eu.kanade.tachiyomi.animesource.model.Video
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -39,7 +40,7 @@ internal data class Source(
 
 internal data class Title(
     val name: String, val kind: String, val link: String, val detail: String = "", val image: String = "",
-    val type: String = "", val source: String = ""
+    val type: String = "", val source: String = "", val media: Video? = null
 ) {
     fun json() = JSONObject().put("name", name).put("kind", kind).put("link", link).put("detail", detail)
         .put("image", image).put("type", type).put("source", source)
@@ -47,7 +48,8 @@ internal data class Title(
     override fun toString() = "Title($kind)"
 }
 
-internal data class Shelf(val sources: List<Source> = emptyList(), val saved: List<Title> = emptyList())
+internal data class Shelf(val sources: List<Source> = emptyList(), val saved: List<Title> = emptyList(),
+    val proxy: ProxySettings = ProxySettings(), val disabled: Set<String> = emptySet())
 
 private fun JSONArray?.objects() = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
 private fun JSONObject.text(name: String) = if (isNull(name)) "" else optString(name).trim()
@@ -82,10 +84,14 @@ internal class ShelfStore(context: Context) {
                 it.text("user"),it.text("token"),it.optBoolean("enabled",true))
         }, json.optJSONArray("saved").objects().map {
             Title(it.getString("name"),it.getString("kind"),it.getString("link"),it.text("detail"),it.text("image"),it.text("type"),it.text("source"))
+        }, ProxySettings.from(json.optJSONObject("proxy")), buildSet {
+            val disabled = json.optJSONArray("disabled")
+            if (disabled != null) for (i in 0 until disabled.length()) add(disabled.getString(i))
         })
     }
     suspend fun write(s: Shelf) = withContext(Dispatchers.IO) {
         val json = JSONObject().put("sources", JSONArray(s.sources.map { it.json() })).put("saved", JSONArray(s.saved.map { it.json() }))
+            .put("proxy",s.proxy.json()).put("disabled",JSONArray(s.disabled.toList()))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val bytes = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
@@ -93,20 +99,26 @@ internal class ShelfStore(context: Context) {
     }
 }
 
-internal class Sources(context: Context, parent: OkHttpClient) {
+internal class Sources(context: Context, val parent: OkHttpClient, val proxy: ProxySettings = ProxySettings()) {
+    val usedFallback = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val routed by lazy { proxy.client(parent) { usedFallback.value = true } }
+    private val providers by lazy { ProviderSession(context.applicationContext,routed) }
     private val app = context.applicationContext
     private val http = parent.newBuilder().cookieJar(CookieJar.NO_COOKIES).followSslRedirects(false).build()
     private fun auth(id: String) = "MediaBrowser Client=\"Colossus TV\", Device=\"Android\", DeviceId=\"$id\", Version=\"${BuildConfig.VERSION_NAME}\""
     // Jellyfin credentials only travel to the server and base path that issued them.
     fun playerClient(source: Source): OkHttpClient {
+        if (source.kind == "builtin") return routed
         if (source.kind != "jellyfin") return http
         val base = safeUrl(source.address)
-        return http.newBuilder().followRedirects(false).addInterceptor { chain ->
+        // Redirects must also be disabled on the automatic retry client.
+        val scoped = http.newBuilder().followRedirects(false).addInterceptor { chain ->
             val u = chain.request().url
-            check(u.scheme == base.scheme && u.host == base.host && u.port == base.port &&
-                u.encodedPath.startsWith(base.encodedPath.trimEnd('/') + "/"))
+            if (u.scheme != base.scheme || u.host != base.host || u.port != base.port ||
+                !u.encodedPath.startsWith(base.encodedPath.trimEnd('/') + "/")) throw IOException("Outside Jellyfin server")
             chain.proceed(chain.request().newBuilder().header("Authorization", auth(source.id) + ", Token=\"${source.token}\"").build())
         }.build()
+        return if (proxy.jellyfin) proxy.client(scoped) { usedFallback.value = true } else scoped
     }
     private fun fetch(address: String, source: Source? = null, login: JSONObject? = null): String {
         val req = Request.Builder().url(safeUrl(address))
@@ -115,7 +127,7 @@ internal class Sources(context: Context, parent: OkHttpClient) {
             req.post(login.toString().toRequestBody("application/json".toMediaType()))
         }
         val client = when {
-            login != null -> http.newBuilder().followRedirects(false).build()
+            login != null -> (if (proxy.jellyfin) routed else http).newBuilder().followRedirects(false).build()
             source != null -> playerClient(source)
             else -> http
         }
@@ -213,8 +225,9 @@ internal class Sources(context: Context, parent: OkHttpClient) {
             }.ifEmpty { throw Problem("This add-on returned no direct HTTP video for this title.") }
         }
     }
-    suspend fun browse(s: Source, parent: Title?): List<Title> = withContext(Dispatchers.IO) {
+    suspend fun browse(s: Source, parent: Title?, term: String = "", page: Int = 1, latest: Boolean = false, dub: Boolean = false): List<Title> = withContext(Dispatchers.IO) {
         val result = when (s.kind) {
+            "builtin" -> providers.browse(s,parent,term,page,latest,dub)
             "jellyfin" -> jellyfin(s,parent)
             "stremio" -> manifest(s,parent)
             "demo","m3u" -> {

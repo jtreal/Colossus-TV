@@ -1,4 +1,10 @@
 {
+  "1.3.0": [
+    {"title": "On Demand", "text": "Find films and series from your IPTV subscription alongside Live TV. Refresh an existing M3U playlist once to sort its titles."},
+    {"title": "Online Sources", "text": "Open Jellyfin, your saved library and eight built-in sources for anime, cartoons, films and TV. Choose Japanese or English audio where available."},
+    {"title": "Optional proxy", "text": "In Online Sources, choose Automatic to retry connection failures through your proxy, or Manual to use it from the start. Direct is the default."},
+    {"title": "Tablet navigation", "text": "Tap the arrow to go back one screen. Tap the video to bring the playback controls back."}
+  ],
   "1.2.1": [
     {"title": "TV remote navigation", "text": "On Home, press Down from the top menu to reach Watch now. Use the arrows to browse the channel rows."},
     {"title": "Portrait viewing", "text": "Open On demand beside This channel on the Live screen. Source controls wrap on narrow phones."},

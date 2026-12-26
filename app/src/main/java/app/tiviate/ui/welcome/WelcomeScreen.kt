@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Key
@@ -125,7 +127,8 @@ fun WelcomeScreen() {
         return
     }
     val actions: @Composable () -> Unit = {
-        ActionButton("On demand", { nav.push(Screen.OnDemand) }, tag = "on_demand", icon = Icons.Rounded.PlayCircle)
+        ActionButton("On Demand", { nav.push(Screen.Library) }, tag = "on_demand", icon = Icons.Rounded.Movie)
+        ActionButton("Online Sources", { nav.push(Screen.OnlineSources) }, tag = "online_sources", icon = Icons.Rounded.Public)
         Text(t("Add playlist"), style = TextStyle(color = Tokens.Text, fontSize = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp))
         Text("Choose the format from your TV provider.", Modifier.padding(top=7.dp, bottom=24.dp), style=TextStyle(color=Tokens.TextSecondary, fontSize=16.sp))
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {

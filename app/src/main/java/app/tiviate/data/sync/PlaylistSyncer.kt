@@ -63,6 +63,8 @@ class PlaylistSyncer(
         }
         try {
             val writer = ChannelWriter(playlist.id, stamp, onProgress)
+            if (playlist.type in setOf(PlaylistType.M3U_FILE, PlaylistType.M3U_URL) &&
+                playlist.url != app.tiviate.data.PlaylistRepository.DEMO_URI) writer.library = M3uLibrary(playlist,stamp)
             val keepOneNumber = oneNumberForRepeats()
             val prefixes = NameEditor.parse(playlist.namePrefixes)
             val suffixes = NameEditor.parse(playlist.nameSuffixes)
@@ -84,7 +86,8 @@ class PlaylistSyncer(
             }
             // An empty answer (expired account page, provider hiccup) must not wipe the viewer's channels
             // and everything set up on them: keep what is stored and report it.
-            if (writer.count == 0) throw SyncException("The provider sent no channels. Your channels were kept; try again later.")
+            if (writer.count == 0 && (writer.library?.found ?: 0) == 0) throw SyncException("The provider sent no channels. Your channels were kept; try again later.")
+            writer.library?.commit(db)
             db.channels().deleteStale(playlist.id, keepStamp = stamp)
             db.playlists().markSynced(playlist.id, stamp, result.detectedEpgUrl)
             result.serverTimezone?.let { db.playlists().setServerTimezone(playlist.id, it) }
@@ -110,7 +113,7 @@ class PlaylistSyncer(
         return try {
             slowHttp.getOrThrow(url, p.userAgent, "Playlist").use { syncM3u(it.body.byteStream(), writer, keepOneNumber, single = p.name to url) }
                 // An error page instead of a list (blocked get.php): the API may still answer.
-                .also { if (writer.count == 0 && panel != null) throw SyncException("Playlist download failed: no channels in the answer") }
+                .also { if (writer.count == 0 && (writer.library?.found ?: 0) == 0 && panel != null) throw SyncException("Playlist download failed: no channels in the answer") }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -140,6 +143,7 @@ class PlaylistSyncer(
             input.source().buffer(),
             onHeader = { header -> if (epgUrl == null) epgUrl = header.epgUrls.joinToString(",").ifEmpty { null } },
         ) { e ->
+            if (writer.library?.consume(e) == true) return@parse
             val position = writer.count + 1
             val key = keys.keyFor(null, e.tvgId, e.name, e.groupTitle)
             writer.add(
@@ -183,7 +187,7 @@ class PlaylistSyncer(
             )
             return PlaylistSyncResult(1, 0, null)
         }
-        return PlaylistSyncResult(stats.entries, stats.skipped, epgUrl)
+        return PlaylistSyncResult(writer.count, stats.skipped, epgUrl)
     }
 
     private fun syncXtream(
@@ -333,6 +337,7 @@ class PlaylistSyncer(
     /** Buffers rows and writes them in transactions of [BATCH] to keep memory flat on large playlists. */
     private inner class ChannelWriter(val playlistId: Long, val stamp: Long, private val onProgress: (Int) -> Unit) {
         private val buffer = ArrayList<ChannelEntity>(BATCH)
+        var library: M3uLibrary? = null
         var cleanName: (String) -> String = { it }
         var skipGroups: Set<String> = emptySet()
         var hideSeparators = false
@@ -352,6 +357,7 @@ class PlaylistSyncer(
 
         /** Starts over for a second source after the first failed part way: rows already written are overwritten by key. */
         fun restart(): ChannelWriter {
+            library = null
             buffer.clear()
             count = 0
             return this

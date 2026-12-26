@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -275,6 +276,11 @@ fun ViewChips(
     // Owner, 15 Dec: the playlist first, then the chips, then search. The ends stay put; the chips between them slide
     // sideways when a language's words (or a small phone) don't leave room for all.
     Row(Modifier.fillMaxWidth().background(Tokens.Background).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (selected != PhoneView.CHANNELS) {
+            RoundIcon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, t("Back"), "view_back") {
+                PhoneHomeView.current = PhoneView.CHANNELS
+            }
+        }
         leading?.invoke()
         Row(Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // A second tap goes back to the channels.
@@ -283,7 +289,10 @@ fun ViewChips(
             }
             val nav = LocalNavigator.current
             val kids by app.tiviate.ui.LocalGraph.current.profiles.kidsOn.collectAsState(initial = true)
-            if (!kids) Pill("On demand", false, Modifier.testTag("phone_on_demand")) { nav.push(Screen.OnDemand) }
+            if (!kids) {
+                Pill("On Demand", false, Modifier.testTag("phone_on_demand")) { nav.push(Screen.Library) }
+                Pill("Online Sources", false, Modifier.testTag("phone_online_sources")) { nav.push(Screen.OnlineSources) }
+            }
             actions.forEach { a -> Pill(a.label, false, Modifier.testTag(a.tag), onClick = a.onClick) }
         }
         // Owner, 15 Dec: finding a channel right here, the video still playing above.

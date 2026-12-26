@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
@@ -34,7 +32,7 @@ import app.tiviate.ui.theme.Tokens
 /** The touch rail leaves focus with the EPG for viewers who connect a keyboard or a remote. */
 @Composable
 internal fun ColossusRail(
-    favourite: Boolean, allowGroups: Boolean, movies: Boolean, kids: Boolean,
+    favourite: Boolean, allowGroups: Boolean, kids: Boolean,
     onMenu: () -> Unit, onGroups: () -> Unit, onStars: () -> Unit,
 ) {
     val nav = LocalNavigator.current
@@ -43,16 +41,15 @@ internal fun ColossusRail(
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
         ColossusMark(Modifier.size(40.dp))
         Spacer(Modifier.height(9.dp))
-        val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-        RailKey(Icons.AutoMirrored.Rounded.ArrowBack, "Back", false) { back?.onBackPressed() }
+        app.tiviate.ui.glass.TabletBack(Modifier.focusProperties { canFocus = false })
         RailKey(Icons.Rounded.Home, "Home", false) { nav.replaceAll(Screen.Home) }
         RailKey(Icons.Rounded.Menu, t("Menu"), false, onMenu)
         RailKey(Icons.Rounded.Search, t("Search"), false) { nav.push(Screen.Search) }
         RailKey(Icons.Rounded.LiveTv, t("Groups"), !favourite, onGroups)
         if(allowGroups) RailKey(Icons.Rounded.Star, t("Favourites"), favourite, onStars)
-        if(movies && !kids) RailKey(Icons.Rounded.Movie, t("Library"), false) { nav.push(Screen.Library) }
+        if (!kids) RailKey(Icons.Rounded.Movie, "On Demand", false) { nav.push(Screen.Library) }
         if (!kids) {
-            RailKey(Icons.Rounded.VideoLibrary, "On demand", false) { nav.push(Screen.OnDemand) }
+            RailKey(Icons.Rounded.Public, "Online Sources", false) { nav.push(Screen.OnlineSources) }
             RailKey(Icons.Rounded.GridView, t("Multi-view"), false) { nav.push(Screen.MultiView) }
             RailKey(Icons.Rounded.VideoLibrary, t("Recordings"), false) { nav.push(Screen.Recordings) }
             RailKey(Icons.Rounded.PlaylistAdd, t("Playlists"), false) {
@@ -71,7 +68,7 @@ private fun RailKey(icon: ImageVector, name: String, selected: Boolean, onClick:
         .focusProperties { canFocus = false }.clickable(onClick=onClick).padding(vertical=6.dp),
         horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Center) {
         Icon(icon, contentDescription=null, tint=if(selected) Color(0xff9ed0ff) else Tokens.TextSecondary,modifier=Modifier.size(23.dp))
-        Text(name,Modifier.padding(top=3.dp),maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        Text(name,Modifier.padding(top=3.dp),maxLines=2, textAlign=androidx.compose.ui.text.style.TextAlign.Center, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style=TextStyle(fontSize=10.5.sp, fontWeight=FontWeight.Medium, color=if(selected) Tokens.Text else Tokens.TextSecondary))
     }
 }

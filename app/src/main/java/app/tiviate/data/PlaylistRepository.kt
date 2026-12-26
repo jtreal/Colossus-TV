@@ -115,10 +115,17 @@ class PlaylistRepository(
 
     /** Saves edited details; the next sync uses them (favorites and history follow the channels' stable keys). */
     suspend fun updateM3uUrl(id: Long, name: String, url: String, epgUrl: String?, userAgent: String?) = db.withTransaction {
+        val old = db.playlists().get(id) ?: return@withTransaction
+        val plainBefore = app.tiviate.data.sync.M3uLibrary.isPlain(old)
+        val plainAfter = app.tiviate.data.sync.M3uLibrary.isPlain(old.copy(url = url.trim()))
         edit(id) { it.copy(name = name.trim().ifEmpty { it.name }, url = url.trim(), epgUrl = epgUrl.blankToNull(), userAgent = userAgent.blankToNull()) }
         // A panel link's (get.php) films and series play with its login only. A link without one takes them away now:
         // the next library update may fail and would leave titles that cannot play.
-        if (xtreamCredentialsFromM3uUrl(url.trim()) == null) { db.vod().deleteMovies(id); db.vod().deleteSeries(id) }
+        if (old.url != url.trim() && (plainBefore || plainAfter)) {
+            db.vod().deleteMovies(id)
+            db.vod().deleteSeries(id)
+            db.vod().uncache("m3u_episodes","$id|")
+        }
     }
 
     /** Names editor: saves the lists and renames the playlist's channels right away. */
@@ -204,7 +211,13 @@ class PlaylistRepository(
         librarySyncer?.problems ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
 
     /** Loads Movies & Series again in the background (the empty tab's Try again). */
-    fun reloadLibrary(playlistId: Long) = syncLibraryLater(playlistId)
+    fun reloadLibrary(playlistId: Long) {
+        scope?.launch {
+            val p = db.playlists().get(playlistId) ?: return@launch
+            if (app.tiviate.data.sync.M3uLibrary.isPlain(p)) runCatching { syncChannels(playlistId) }
+            else syncLibraryLater(playlistId)
+        }
+    }
 
     private fun syncLibraryLater(playlistId: Long) {
         val syncer = librarySyncer ?: return
@@ -388,6 +401,7 @@ class PlaylistRepository(
             db.channels().deleteAll(playlistId)
             db.vod().deleteMovies(playlistId)
             db.vod().deleteSeries(playlistId)
+            db.vod().uncache("m3u_episodes","$playlistId|")
             db.vod().clearProgress(playlistId)
             db.vod().clearMarks(playlistId)
             db.vod().uncache(LibraryRepository.SERIES_INFO, "$playlistId|")

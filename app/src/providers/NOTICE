@@ -1,0 +1,20 @@
+Colossus TV provider integrations, 26 December 2026
+
+Source code adapted from the following repositories under the Apache License 2.0
+(reproduced in LICENSE in this directory).
+
+Yūzōnō anime-extensions contributors
+https://github.com/yuzono/anime-extensions/tree/3057561f8f166e1feef3a849c0532dfd0caf8015
+Selected English provider classes, shared WCO theme, playlist handling, media host
+helpers and network utilities. The original source packages are retained.
+The JS unpacker is distributed with the same Apache licence.
+
+Anikku contributors
+https://github.com/komikku-app/anikku/tree/c3061f34852090138eda4496df5bd176fd9b925f
+Selected data models and HTTP request helpers.
+
+Colossus TV builds this subset directly, supplies its own client, settings, navigation
+and source registry, and excludes the APK loader. Changes include selected playback
+hosts, Media3 adaptive manifests, language selection, simplified models and
+serialisation, an in-app FboxTV embed and removal of host-specific settings UI.
+Online services operate independently of Colossus TV.

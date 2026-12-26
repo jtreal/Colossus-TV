@@ -5,10 +5,12 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.3.21"
     alias(libs.plugins.ksp)
 }
 
 android {
+    sourceSets["main"].java.srcDir("src/providers/kotlin")
     sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
     namespace = "app.tiviate"
     compileSdk = 36
@@ -18,10 +20,10 @@ android {
         applicationId = if (testbed) "tv.colossus.guide.testbed" else "tv.colossus.guide"
         minSdk = 24
         targetSdk = 35
-        versionCode = 82
+        versionCode = 83
         // One APK for 32-bit Fire OS and Google TV, 64-bit Android and Intel devices.
         ndk { abiFilters += setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
-        versionName = "1.2.1"
+        versionName = "1.3.0"
         resValue("string", "app_name", if (testbed) "Colossus QA" else "Colossus TV")
         testInstrumentationRunner = "app.tiviate.TiviateTestRunner"
         // Each instrumented test runs in a fresh process with cleared app data.
@@ -88,6 +90,7 @@ android {
 
 kotlin {
     jvmToolchain(21)
+    compilerOptions.freeCompilerArgs.add("-Xcontext-parameters")
     compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 }
 
@@ -126,6 +129,9 @@ dependencies {
     // room-testing reads schemas with kotlinx-serialization-json 1.8.1; tests resolve against the app's
     // classpath, so the app carries the matching core (Room pulls in 1.7.3 otherwise).
     implementation(libs.kotlinx.serialization.core)
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("org.jsoup:jsoup:1.22.1")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation(libs.paging.runtime)
     implementation(libs.paging.compose)
     implementation(libs.okhttp)

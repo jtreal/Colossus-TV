@@ -43,12 +43,8 @@ class LibrarySyncer(
     suspend fun sync(playlistId: Long): Int = withContext(Dispatchers.IO) {
         val p = db.playlists().get(playlistId) ?: return@withContext 0
         if (p.type == app.tiviate.data.db.PlaylistType.STALKER) return@withContext syncPortal(p).also { LibraryRepository.markAdult(db, p.id, emptySet(), emptySet(), clock()) }
-        val creds = LibraryRepository.libraryCreds(p) ?: run {
-            // An M3U link edited away from a panel's: what the old one loaded can't be played any more.
-            db.vod().deleteMovies(p.id)
-            db.vod().deleteSeries(p.id)
-            return@withContext 0
-        }
+        // Plain M3U items are indexed during the single playlist read.
+        val creds = LibraryRepository.libraryCreds(p) ?: return@withContext 0
         val stamp = clock()
         // What to load (Settings → Playlists): a list turned off is emptied, not asked for.
         val adultMovies = HashSet<Long>()
