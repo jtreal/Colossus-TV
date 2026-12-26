@@ -30,6 +30,8 @@ data class Release(val version: String, val apkUrl: String, val apkSize: Long, v
 object UpdateChecker {
     const val LATEST_URL = "https://api.github.com/repos/jtreal/Colossus-TV/releases/latest"
     private const val ASSETS = "https://github.com/jtreal/Colossus-TV/releases/download/"
+    private fun filename(version: String) = "Colossus-TV-$version-universal.apk"
+    private fun downloadUrl(version: String) = "${ASSETS}v$version/${filename(version)}"
     private const val MAX_APK = 200L * 1024 * 1024
     private const val DAY_MS = 24 * 3_600_000L
 
@@ -85,13 +87,13 @@ object UpdateChecker {
         val tag = o.getString("tag_name")
         val version = tag.removePrefix("v")
         if (tag != "v$version" || parts(version) == null || (!testBuilds && '-' in version)) return null
-        val expected = "Colossus-TV-$version-arm64.apk"
+        val expected = filename(version)
         val assets = o.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             if (a.optString("name") != expected) continue
             val url = a.optString("browser_download_url")
-            if (url != "$ASSETS$tag/$expected") continue
+            if (url != downloadUrl(version)) continue
             val length = a.optLong("size")
             if (length !in 1L..MAX_APK) continue
             val digest = a.optString("digest")
@@ -134,10 +136,10 @@ object UpdateChecker {
     suspend fun download(context: Context, http: OkHttpClient, release: Release, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val version = release.version
         check(BuildConfig.SELF_UPDATE && isNewer(version, BuildConfig.VERSION_NAME))
-        check(release.apkUrl == "${ASSETS}v$version/Colossus-TV-$version-arm64.apk")
+        check(release.apkUrl == downloadUrl(version))
         check(release.apkSize in 1L..MAX_APK && release.sha256.matches(Regex("[a-f0-9]{64}")))
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val file = File(dir, "Colossus-TV-$version-arm64.apk")
+        val file = File(dir, filename(version))
         dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
         try {
             if (file.length() != release.apkSize) {

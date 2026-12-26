@@ -1,4 +1,9 @@
 {
+  "1.2.0": [
+    {"title": "One APK for Android and TV", "text": "Colossus TV now supports 32-bit and 64-bit Android devices, including compatible Fire OS and Google TV sticks."},
+    {"title": "On demand", "text": "Choose On demand to add Jellyfin, browse a repository or open your saved titles in My library."},
+    {"title": "Updates", "text": "Future updates use the universal APK. Manage optional update checks in Settings → About."}
+  ],
   "1.1.0": [
     {"title": "Optional updates", "text": "You can turn on daily checks in Settings → About. Downloads start only when you choose Install."},
     {"title": "A new Home screen", "text": "See what’s live and what’s up next. Pick a programme to see its details, then select Watch now."},

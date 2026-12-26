@@ -2,7 +2,17 @@
 
 Colossus TV is an Android IPTV player for landscape tablets and TV screens. Home shows what is live now with programme artwork, channel logos and time remaining. Browse favourites, jump back into recent channels or open the three-hour tablet guide for a full schedule.
 
-[Download the signed ARM64 APK](https://github.com/jtreal/Colossus-TV/releases/latest) · [Example repository](docs/example/repository.json) · [Privacy](PRIVACY.md)
+[Download the signed universal APK](https://github.com/jtreal/Colossus-TV/releases/download/v1.2.0/Colossus-TV-1.2.0-universal.apk) · [Example repository](docs/example/repository.json) · [Privacy](PRIVACY.md)
+
+## Supported devices
+
+Install **Colossus-TV-1.2.0-universal.apk** on Android 7.0 (API 24) or later. It includes 32-bit and 64-bit ARM and Intel libraries. Android selects the right ones during installation. Existing users can install over the previous signed release to keep their data.
+
+- **Android TV and Google TV** use the TV launcher and remote navigation. This includes compatible boxes and sticks such as the [MECOOL KD3](https://www.mecool.com/products/mecool-kd3-android-tv-stick). Use the directional pad to highlight an item, OK to open it and Back to return.
+- **Fire TV** devices running Android-based [Fire OS 6 or later](https://developer.amazon.com/docs/fire-tv/fire-os-overview) meet the Android version requirement. Check the [device model](https://developer.amazon.com/docs/device-specs/device-specifications-fire-tv-streaming-media-player) and whether it allows sideloading. Fire OS 5 and Amazon [Vega OS](https://developer.amazon.com/apps-and-games/blogs/2026/10/port-your-tv-app-to-react-native-with-adbt) are incompatible.
+- **Android phones and tablets** retain touch controls. Landscape tablets get the wide Home and guide layouts.
+
+Playback depends on the device, codec and source. The 1.2.0 package was checked for all four architectures. Physical Fire TV and KD3 devices have not been tested.
 
 ## On demand
 
@@ -25,7 +35,7 @@ A [directory](docs/example/repository.json) has a `sources` array with `name`, `
 
 Automatic checks default to off. On the landscape setup screen choose **Updates**, or go to **Settings → About**. Choose **Check for updates** for a one-off check or enable **Check for updates automatically** for launch checks at most once a day. Select **Install** to download the APK and open the Android installer. **Later** skips the offered version during automatic checks. Android may ask for permission to install updates from Colossus TV.
 
-Maintainers should increase both Android version fields and sign with the original release key. Publish a stable GitHub release with a tag such as `v1.1.0` and asset `Colossus-TV-1.1.0-arm64.apk`. The updater checks the asset path, size and GitHub SHA-256 digest, then verifies the package ID, version name, increased version code and signing certificate against the installed app. Debug and test builds omit this installer flow.
+Maintainers should increase both Android version fields and sign with the original release key. Publish a stable GitHub release with a tag such as `v1.2.0` and asset `Colossus-TV-1.2.0-universal.apk`. To keep 1.1.0 clients working, also upload a byte-identical copy named `Colossus-TV-1.2.0-arm64.apk` for that version’s updater. Match both filenames to the new tag on subsequent releases. The updater checks the asset path, size and GitHub SHA-256 digest, then verifies the package ID, version name, increased version code and signing certificate against the installed app. Debug and test builds omit this installer flow.
 
 ## Start watching
 
@@ -41,15 +51,16 @@ The artwork comes from your programme guide when available. Colossus TV uses its
 
 ## Build from source
 
-Use JDK 21, Android SDK platform 36 and Build Tools 35.0.0. Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in an untracked `local.properties`. The Gradle wrapper pins Gradle 8.14.3. The default build targets ARM64 Android devices running Android 7.0 or later.
+Use JDK 21, Android SDK platform 36 and Build Tools 35.0.0. Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in an untracked `local.properties`. The Gradle wrapper pins Gradle 8.14.3. The default build includes `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64` in one APK.
 
 ```sh
 ./gradlew :core:test
 ./gradlew :app:assembleDebug -Ptestbed
 ./gradlew :app:assembleRelease
+python3 tools/verify_universal.py app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-The test build uses `tv.colossus.guide.testbed` so it can run alongside `tv.colossus.guide`. Omit `-Ptestbed` to build the main application. For a physical ARM64 test device, use `./gradlew :app:installDebug -Ptestbed`.
+The test build uses `tv.colossus.guide.testbed` so it can run alongside `tv.colossus.guide`. Omit `-Ptestbed` to build the main application. Use `./gradlew :app:installDebug -Ptestbed -PtvTest` to exercise the TV layout on a tablet with a D-pad. Production builds always detect the device automatically.
 
 Without signing configuration the release is `app/build/outputs/apk/release/app-release-unsigned.apk`. Sign it with your own release key using Android Studio or the Android SDK's `apksigner`. The build also supports a local `keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Keep those credentials private. An update to an existing installation requires the same signing key and a suitable version code.
 
@@ -67,6 +78,6 @@ On the device, open the test build and add `http://127.0.0.1:18973/list.m3u` as 
 
 ## Project and licence
 
-Colossus TV 1.1.0 is an independent modification of [Tiviate v0.9.28](https://github.com/Amitk2108/tiviate/tree/v0.9.28) by Amit Kumar and the Tiviate contributors. Changes dated 26 December 2026 include a new package and visual identity, an artwork-led Home screen, tablet setup, a landscape guide with touch navigation, and a separate test build. The Kotlin namespace and database schemas retain upstream names. The production updater uses this repository only. The shared upstream sync-code relay and direct developer reporting remain disabled.
+Colossus TV 1.2.0 is an independent modification of [Tiviate v0.9.28](https://github.com/Amitk2108/tiviate/tree/v0.9.28) by Amit Kumar and the Tiviate contributors. Changes dated 26 December 2026 include a new package and visual identity, an artwork-led Home screen, tablet setup, a landscape guide with touch navigation, and a separate test build. The Kotlin namespace and database schemas retain upstream names. The production updater uses this repository only. The shared upstream sync-code relay and direct developer reporting remain disabled.
 
 The project is distributed under the [GNU General Public License v3](LICENSE). See [NOTICE](NOTICE) for attribution and [PRIVACY.md](PRIVACY.md) for data handling. Colossus TV is independent of TiviMate and IPTV providers.

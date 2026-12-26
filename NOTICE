@@ -1,7 +1,7 @@
-Colossus TV 1.1.0
+Colossus TV 1.2.0
 Modified on 26 December 2026 from https://github.com/Amitk2108/tiviate/tree/v0.9.28
 Changes include the app identity, artwork, tablet setup, touch guide, service
-configuration, Android build, documentation and local sample feed.
+configuration, universal Android build, updater, on-demand sources, documentation and local sample feed.
 The harbour and genre artwork for this edition was generated for Colossus TV using OpenAI image generation.
 Distributed under GNU GPL version 3. The original notice follows.
 

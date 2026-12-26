@@ -25,7 +25,7 @@ fun isTvDevice(context: Context): Boolean {
     return mode == Configuration.UI_MODE_TYPE_TELEVISION || context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 }
 
-/** Set by instrumented tests to run the TV screens on a phone emulator; null in the app. */
-@Volatile var forcedFormFactor: FormFactor? = null
+/** Tests may override this. Only a testbed APK built with -PtvTest starts in TV mode. */
+@Volatile var forcedFormFactor: FormFactor? = if (app.tiviate.BuildConfig.TEST_TV) FormFactor.TV else null
 
 val LocalFormFactor = staticCompositionLocalOf { FormFactor.TV }

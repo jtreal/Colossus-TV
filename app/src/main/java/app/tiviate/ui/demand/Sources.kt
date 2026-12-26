@@ -5,6 +5,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import app.tiviate.BuildConfig
 import app.tiviate.core.m3u.M3uParser
 import java.io.IOException
 import java.security.KeyStore
@@ -95,7 +96,7 @@ internal class ShelfStore(context: Context) {
 internal class Sources(context: Context, parent: OkHttpClient) {
     private val app = context.applicationContext
     private val http = parent.newBuilder().cookieJar(CookieJar.NO_COOKIES).followSslRedirects(false).build()
-    private fun auth(id: String) = "MediaBrowser Client=\"Colossus TV\", Device=\"Android\", DeviceId=\"$id\", Version=\"1.1.0\""
+    private fun auth(id: String) = "MediaBrowser Client=\"Colossus TV\", Device=\"Android\", DeviceId=\"$id\", Version=\"${BuildConfig.VERSION_NAME}\""
     // Jellyfin credentials only travel to the server and base path that issued them.
     fun playerClient(source: Source): OkHttpClient {
         if (source.kind != "jellyfin") return http

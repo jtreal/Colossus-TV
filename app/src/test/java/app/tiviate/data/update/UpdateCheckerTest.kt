@@ -28,17 +28,22 @@ class UpdateCheckerTest {
         val json = """
             {"tag_name":"v0.2.0","name":"Tiviate 0.2.0","body":"What's new\n- Backup","draft":false,"prerelease":false,
              "assets":[{"name":"notes.txt","browser_download_url":"https://x/notes.txt","size":10},
-                       {"name":"Colossus-TV-0.2.0-arm64.apk","browser_download_url":"https://github.com/jtreal/Colossus-TV/releases/download/v0.2.0/Colossus-TV-0.2.0-arm64.apk","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":9500000}]}
+                       {"name":"Colossus-TV-0.2.0-universal.apk","browser_download_url":"https://github.com/jtreal/Colossus-TV/releases/download/v0.2.0/Colossus-TV-0.2.0-universal.apk","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":9500000}]}
         """.trimIndent()
         val r = UpdateChecker.parseLatest(json)!!
         assertEquals("0.2.0", r.version)
-        assertEquals("https://github.com/jtreal/Colossus-TV/releases/download/v0.2.0/Colossus-TV-0.2.0-arm64.apk", r.apkUrl)
+        assertEquals("https://github.com/jtreal/Colossus-TV/releases/download/v0.2.0/Colossus-TV-0.2.0-universal.apk", r.apkUrl)
         assertNull(UpdateChecker.parseLatest(json.replace("jtreal/Colossus-TV","other/Colossus-TV")))
-        assertNull(UpdateChecker.parseLatest(json.replace("arm64.apk","other.apk")))
+        assertNull(UpdateChecker.parseLatest(json.replace("universal.apk","other.apk")))
         assertNull(UpdateChecker.parseLatest(json.replace("sha256:", "unknown:")))
         assertNull(UpdateChecker.parseLatest(json.replace("9500000","0")))
         assertNull(UpdateChecker.parseLatest(json.replace("9500000","999999999")))
         assertFalse(UpdateChecker.isNewer("999999999999999999999.0", "1.1.0"))
+        assertNull(UpdateChecker.parseLatest(json.replace("universal.apk", "arm64.apk")))
+        val legacy = json.replace("universal.apk", "arm64.apk")
+        val both = org.json.JSONObject(legacy)
+        both.getJSONArray("assets").put(org.json.JSONObject(json).getJSONArray("assets").getJSONObject(1))
+        assertEquals(r, UpdateChecker.parseLatest(both.toString()))
         assertEquals(9_500_000L, r.apkSize)
         assertEquals("What's new\n- Backup", r.notes)
     }
@@ -71,8 +76,8 @@ class UpdateCheckerTest {
         assertFalse("a test build isn't newer than its release", UpdateChecker.isNewer("0.9.0-test.3", "0.9.0", testBuilds = true))
         assertFalse(UpdateChecker.isNewer("0.9.0-beta", "0.8.9", testBuilds = true))
         val list = """[
-            {"tag_name":"v0.9.0-test.1","draft":false,"prerelease":true,"body":"Test","assets":[{"name":"Colossus-TV-0.9.0-test.1-arm64.apk","browser_download_url":"https://github.com/jtreal/Colossus-TV/releases/download/v0.9.0-test.1/Colossus-TV-0.9.0-test.1-arm64.apk","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":5}]},
-            {"tag_name":"v0.8.9","draft":false,"prerelease":false,"body":"Rel","assets":[{"name":"Colossus-TV-0.8.9-arm64.apk","browser_download_url":"https://github.com/jtreal/Colossus-TV/releases/download/v0.8.9/Colossus-TV-0.8.9-arm64.apk","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":6}]}
+            {"tag_name":"v0.9.0-test.1","draft":false,"prerelease":true,"body":"Test","assets":[{"name":"Colossus-TV-0.9.0-test.1-universal.apk","browser_download_url":"https://github.com/jtreal/Colossus-TV/releases/download/v0.9.0-test.1/Colossus-TV-0.9.0-test.1-universal.apk","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":5}]},
+            {"tag_name":"v0.8.9","draft":false,"prerelease":false,"body":"Rel","assets":[{"name":"Colossus-TV-0.8.9-universal.apk","browser_download_url":"https://github.com/jtreal/Colossus-TV/releases/download/v0.8.9/Colossus-TV-0.8.9-universal.apk","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":6}]}
         ]"""
         assertEquals("0.9.0-test.1", UpdateChecker.parseNewest(list, testBuilds = true)!!.version)
         assertEquals("0.8.9", UpdateChecker.parseNewest(list, testBuilds = false)!!.version)
