@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -36,6 +37,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class Page { SOURCES, LIBRARY, JELLYFIN, ADD, PREVIEW, BROWSE }
+
+/** Let narrow windows show all source actions without a hidden horizontal swipe. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SourceActions(compact: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val gap = Arrangement.spacedBy(12.dp)
+    if (compact) {
+        FlowRow(modifier.fillMaxWidth(), horizontalArrangement = gap, verticalArrangement = gap) { content() }
+    } else {
+        Row(modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = gap) { content() }
+    }
+}
 
 @Composable
 fun OnDemand() {
@@ -129,38 +143,45 @@ fun OnDemand() {
         Page.PREVIEW -> "Choose sources"
         Page.BROWSE -> folders.lastOrNull()?.name ?: selected?.name.orEmpty()
     }
-    Column(Modifier.fillMaxSize().background(GlassBackdrop).padding(horizontal = 32.dp, vertical = 18.dp),
+    val compact = LocalConfiguration.current.screenWidthDp < 720
+    Column(Modifier.fillMaxSize().background(GlassBackdrop).padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Pill("Back", Icons.AutoMirrored.Rounded.ArrowBack, small = true) { back() }
-            Copy(title, 28, Modifier.weight(1f))
+            if (compact) Spacer(Modifier.weight(1f)) else Copy(title, 28, Modifier.weight(1f))
             if (mode == Page.SOURCES && ready) Pill("My library", Icons.Rounded.Bookmarks, true, true) { show(Page.LIBRARY) }
             if (mode == Page.BROWSE) Pill("Refresh", Icons.Rounded.Refresh, small = true) { retry++ }
         }
+        if (compact) Copy(title, 24, lines = 2)
         if (problem.isNotEmpty()) Copy(problem,16,colour = Color(0xffffd9bd),lines=3)
         if (busy || !ready) { if (problem.isEmpty()) Spinner(32.dp); return@Column }
         when (mode) {
             Page.SOURCES -> {
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Pill("Add Jellyfin",Icons.Rounded.Dns,true,true) { show(Page.JELLYFIN) }
-                    Pill("Add repository",Icons.Rounded.Add,small=true) { show(Page.ADD) }
-                    Pill("Add M3U or add-on",Icons.Rounded.Link,small=true) { show(Page.ADD) }
+                val buttons: @Composable () -> Unit = {
+                    SourceActions(compact) {
+                        Pill("Add Jellyfin",Icons.Rounded.Dns,true,true) { show(Page.JELLYFIN) }
+                        Pill("Add repository",Icons.Rounded.Add,small=true) { show(Page.ADD) }
+                        Pill("Add M3U or add-on",Icons.Rounded.Link,small=true) { show(Page.ADD) }
+                    }
+                    Copy("Sources",21,Modifier.padding(top = 9.dp))
                 }
-                Copy("Sources",21,Modifier.padding(top = 9.dp))
+                if (!compact) buttons()
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+                    if (compact) item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { buttons() } }
                     items(sources,key = { it.id }) { s ->
                         val repo = s.kind == "repository"
-                        Row(Modifier.fillMaxWidth().background(Pane,RoundedCornerShape(14.dp)).padding(16.dp)
-                            .horizontalScroll(rememberScrollState()), verticalAlignment=Alignment.CenterVertically,
-                            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                            Icon(if (repo) Icons.Rounded.Folder else Icons.Rounded.Movie, null, Modifier.size(32.dp), tint=Mist)
-                            Column(Modifier.width(280.dp)) {
-                                Copy(s.name,19)
-                                Copy(when {
-                                    repo -> "Repository"
-                                    s.kind == "demo" -> "Blender Studio  ·  Demo"
-                                    else -> s.kind.uppercase() + if (s.enabled) "  ·  Enabled" else "  ·  Disabled"
-                                },14,colour=Mist)
+                        SourceActions(compact, Modifier.fillMaxWidth().background(Pane,RoundedCornerShape(14.dp)).padding(16.dp)) {
+                            Row(if (compact) Modifier.fillMaxWidth() else Modifier, verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(if (repo) Icons.Rounded.Folder else Icons.Rounded.Movie, null, Modifier.size(32.dp), tint=Mist)
+                                Column(if (compact) Modifier.weight(1f) else Modifier.width(280.dp)) {
+                                    Copy(s.name,19)
+                                    Copy(when {
+                                        repo -> "Repository"
+                                        s.kind == "demo" -> "Blender Studio  ·  Demo"
+                                        else -> s.kind.uppercase() + if (s.enabled) "  ·  Enabled" else "  ·  Disabled"
+                                    },14,colour=Mist)
+                                }
                             }
                             if (repo) Pill("Browse sources",Icons.Rounded.List,small=true) { inspect(s.address) }
                             else if (s.enabled) Pill("Browse",Icons.Rounded.ChevronRight,small=true) { open(s) }

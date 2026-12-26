@@ -18,10 +18,10 @@ android {
         applicationId = if (testbed) "tv.colossus.guide.testbed" else "tv.colossus.guide"
         minSdk = 24
         targetSdk = 35
-        versionCode = 81
+        versionCode = 82
         // One APK for 32-bit Fire OS and Google TV, 64-bit Android and Intel devices.
         ndk { abiFilters += setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
-        versionName = "1.2.0"
+        versionName = "1.2.1"
         resValue("string", "app_name", if (testbed) "Colossus QA" else "Colossus TV")
         testInstrumentationRunner = "app.tiviate.TiviateTestRunner"
         // Each instrumented test runs in a fresh process with cleared app data.

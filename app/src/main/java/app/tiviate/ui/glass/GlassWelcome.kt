@@ -44,8 +44,11 @@ internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> 
         val height = maxHeight
         val compact = height < 680.dp || width < 1100.dp
         val edge = width * .05f
-        val hero = (height * .67f).coerceAtLeast(if (compact) 332.dp else 430.dp)
         val tile = (height * .205f).coerceIn(if (compact) 124.dp else 156.dp, 206.dp)
+        // Leave the provider row and its focus ring visible on short TV viewports.
+        val spaceForSetup = tile + if (compact) 76.dp else 81.dp
+        val hero = minOf(height * .67f, height - spaceForSetup)
+            .coerceAtLeast(if (compact) 266.dp else 390.dp)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().height(hero)) {
                 Cover(-1, null, Modifier.matchParentSize(), wide = true)

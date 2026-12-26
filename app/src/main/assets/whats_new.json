@@ -1,4 +1,9 @@
 {
+  "1.2.1": [
+    {"title": "TV remote navigation", "text": "On Home, press Down from the top menu to reach Watch now. Use the arrows to browse the channel rows."},
+    {"title": "Portrait viewing", "text": "Open On demand beside This channel on the Live screen. Source controls wrap on narrow phones."},
+    {"title": "More room on smaller displays", "text": "Setup and Home now fit more of the available screen on compact TVs."}
+  ],
   "1.2.0": [
     {"title": "One APK for Android and TV", "text": "Colossus TV now supports 32-bit and 64-bit Android devices, including compatible Fire OS and Google TV sticks."},
     {"title": "On demand", "text": "Choose On demand to add Jellyfin, browse a repository or open your saved titles in My library."},

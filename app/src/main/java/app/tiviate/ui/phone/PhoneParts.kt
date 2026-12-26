@@ -281,6 +281,9 @@ fun ViewChips(
             Pill(t("This channel"), selected == PhoneView.PROGRAMMES, Modifier.testTag("phone_view_programmes")) {
                 if (selected == PhoneView.PROGRAMMES) PhoneHomeView.current = PhoneView.CHANNELS else PhoneHomeView.showProgrammes(null)
             }
+            val nav = LocalNavigator.current
+            val kids by app.tiviate.ui.LocalGraph.current.profiles.kidsOn.collectAsState(initial = true)
+            if (!kids) Pill("On demand", false, Modifier.testTag("phone_on_demand")) { nav.push(Screen.OnDemand) }
             actions.forEach { a -> Pill(a.label, false, Modifier.testTag(a.tag), onClick = a.onClick) }
         }
         // Owner, 15 Dec: finding a channel right here, the video still playing above.

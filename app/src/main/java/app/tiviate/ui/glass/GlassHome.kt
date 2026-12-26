@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +83,9 @@ internal fun GlassHome() {
     val scope = rememberCoroutineScope()
     val scroller = rememberScrollState()
     val first = remember { FocusRequester() }
-    val touch = LocalInputModeManager.current.inputMode == InputMode.Touch
+    val onTv = LocalFormFactor.current == FormFactor.TV
+    val input = LocalInputModeManager.current
+    val touch = !onTv && input.inputMode == InputMode.Touch
     val context = LocalContext.current
     val activity = context as? android.app.Activity
     var upcoming by remember(id) { mutableStateOf<Pair<ChannelEntity, ProgrammeEntity>?>(null) }
@@ -131,8 +134,12 @@ internal fun GlassHome() {
     LaunchedEffect(id) {
         graph.playlists.refreshGuideIfRunningOut(id)
     }
-    LaunchedEffect(channel != null) {
-        if (!touch && channel != null) runCatching { first.requestFocus() }
+    val primaryReady = channel != null || channels.loadState.refresh !is LoadState.Loading
+    LaunchedEffect(primaryReady, channel != null) {
+        if (!touch && primaryReady) {
+            if (onTv) input.requestInputMode(InputMode.Keyboard)
+            app.tiviate.ui.player.focusSoon(first)
+        }
     }
     Covers {
         BoxWithConstraints(Modifier.fillMaxSize().background(GlassBackdrop).testTag("colossus_home")) {
@@ -142,9 +149,11 @@ internal fun GlassHome() {
             val edge = width * .047f
             val header = if (small) 63.dp else 86.dp
             val depth = (height * .56f).coerceIn(if (small) 332.dp else 458.dp, 610.dp)
+                .let { if (small) minOf(it, (height - 220.dp).coerceAtLeast(265.dp)) else it }
             val gap = if (small) 13.dp else 18.dp
             val card = (width * .204f).coerceIn(192.dp, 342.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(scroller).padding(top = header)) {
+            // Keep the scroll container below the fixed header so both focus regions have distinct bounds.
+            Column(Modifier.fillMaxSize().padding(top = header).verticalScroll(scroller)) {
                 Box(Modifier.fillMaxWidth().height(depth - header)) {
                     Crossfade(cover(channel, live), animationSpec = tween(if (ThemeState.animations) 300 else 0),
                         modifier = Modifier.matchParentSize(), label = "Programme cover") { art ->
@@ -188,8 +197,8 @@ internal fun GlassHome() {
                             }, if (small) 32 else 44, weight = FontWeight.Medium)
                             if (!loading) {
                                 if (category != Category.All && !s.favoritesOnly)
-                                    Pill("All channels", Icons.Rounded.LiveTv, true, small) { choose(Category.All) }
-                                else Pill(t("TV guide"), Icons.Rounded.LiveTv, true, small) { guide() }
+                                    Pill("All channels", Icons.Rounded.LiveTv, true, small, Modifier.focusRequester(first)) { choose(Category.All) }
+                                else Pill(t("TV guide"), Icons.Rounded.LiveTv, true, small, Modifier.focusRequester(first)) { guide() }
                             }
                         }
                     }
@@ -258,7 +267,16 @@ internal fun GlassHome() {
                     Spacer(Modifier.height(34.dp))
                 }
             }
-            Row(Modifier.fillMaxWidth().height(header).background(Color(0xff041442)).padding(horizontal = edge),
+            Row(Modifier.fillMaxWidth().height(header)
+                // Nested horizontal scrolling can otherwise trap Down on a tab or pick the adjacent favourite action.
+                .onPreviewKeyEvent { event ->
+                    val key = event.nativeKeyEvent
+                    if (primaryReady && key.action == android.view.KeyEvent.ACTION_DOWN &&
+                        key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
+                        first.requestFocus()
+                    } else false
+                }
+                .background(Color(0xff041442)).padding(horizontal = edge),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (small) 9.dp else 18.dp)) {
                 Wordmark(small)
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
