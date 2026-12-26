@@ -2,11 +2,13 @@
 package app.tiviate.ui.demand
 
 import android.annotation.SuppressLint
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +27,13 @@ import app.tiviate.ui.glass.TabletBack
 import java.util.concurrent.Executor
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+/** Send the same Play gesture as a remote, only to the foreground embed. */
+internal fun WebView.playFromControls() {
+    requestFocus()
+    dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+    dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
+}
+
 /** Only user-selected HTTPS embeds. Never pass credentials to a provider's JS or HTTP auth callbacks. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -39,6 +48,9 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, leave: () -> Uni
             horizontalArrangement=Arrangement.spacedBy(16.dp)) {
             TabletBack(action = leave)
             Copy(title.name + if (via) " · Proxy" else "",17,Modifier.weight(1f))
+            if (web != null && url != null) {
+                Pill("Play", Icons.Rounded.PlayArrow, small = true) { web.playFromControls() }
+            }
             if (!via && proxy.address.isNotEmpty()) Pill("Try proxy",Icons.Rounded.Refresh,small=true) {
                 failed=""; via=true
             }
@@ -74,6 +86,35 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, leave: () -> Uni
             val onUi=Executor { android.os.Handler(android.os.Looper.getMainLooper()).post(it) }
             val supports=WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
             web.webViewClient=object: WebViewClient() {
+                override fun onPageCommitVisible(view: WebView, page: String) = fitPlayer(view, page)
+                override fun onPageFinished(view: WebView, page: String) = fitPlayer(view, page)
+
+                // A late-loading embed can have a zero-height video, even after the first frame.
+                // Give only that player a viewport height. Leave controls and playback to the site.
+                private fun fitPlayer(view: WebView, page: String) {
+                    if (!active || page.toHttpUrlOrNull()?.isHttps != true) return
+                    view.evaluateJavascript("""
+                        (() => {
+                            if (window !== window.top || window.colossusFitInstalled) return;
+                            window.colossusFitInstalled = true;
+                            const fit = () => {
+                                const box = document.querySelector('body > .vf-player');
+                                const video = box && box.querySelector('video');
+                                if (!video || innerHeight < 1) return;
+                                if (video.clientHeight > 1 && !box.dataset.colossusFit) return;
+                                box.dataset.colossusFit = 'true';
+                                for (const node of [document.documentElement, document.body, box, video]) {
+                                    node.style.setProperty('height', innerHeight + 'px', 'important');
+                                    node.style.setProperty('min-height', innerHeight + 'px', 'important');
+                                    node.style.setProperty('max-height', 'none', 'important');
+                                }
+                                video.style.setProperty('object-fit', 'contain', 'important');
+                            };
+                            window.addEventListener('resize', fit);
+                            [0, 500, 1500, 3000, 6000, 12000].forEach(ms => setTimeout(fit, ms));
+                        })()
+                    """.trimIndent(), null)
+                }
                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean =
                     req.url.scheme != "https" || req.isForMainFrame && req.url.host != url.host
                 override fun onReceivedError(view: WebView, req: WebResourceRequest, error: WebResourceError) {
