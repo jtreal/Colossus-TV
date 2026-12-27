@@ -10,6 +10,18 @@ class XtreamVodJsonTest {
     private fun src(json: String) = Buffer().writeUtf8(json)
 
     @Test
+    fun artworkUsesAlternateNamesAndPrefersPrimaryWithoutSkippingFields() {
+        val movies = mutableListOf<XtreamMovie>()
+        XtreamVodJson.movies(src("""[{"stream_id":12,"poster":"one","stream_icon":"","name":"First"},
+            {"stream_id":13,"stream_icon":"two","cover":"unused","name":"Second"}]""")) { movies += it }
+        assertEquals(listOf("one", "two"), movies.map { it.poster })
+        val shows = mutableListOf<XtreamSeries>()
+        XtreamVodJson.series(src("""[{"series_id":1,"poster_url":"fallback","cover":["primary"],"name":"Show"},
+            {"series_id":2,"cover":null,"stream_icon":"icon","name":"Other"}]""")) { shows += it }
+        assertEquals(listOf("primary", "icon"), shows.map { it.cover })
+    }
+
+    @Test
     fun seriesListCarriesBackdropTrailerAndLastModified() {
         val list = mutableListOf<XtreamSeries>()
         XtreamVodJson.series(

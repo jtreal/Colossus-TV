@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.FiberManualRecord
@@ -381,7 +382,7 @@ private class RailEntryRow(val icon: ImageVector, val label: String, val tag: St
  */
 @Composable
 fun NavRail(
-    onSearch: () -> Unit, onTv: () -> Unit, onSettings: () -> Unit, onLibrary: (() -> Unit)? = null, onRecordings: () -> Unit = {},
+    onSearch: () -> Unit, onTv: () -> Unit, onSettings: () -> Unit, onLibrary: ((Boolean) -> Unit)? = null, seriesSelected: Boolean = false, onRecordings: () -> Unit = {},
     onOnlineSources: (() -> Unit)? = null,
     onSports: (() -> Unit)? = null,
     onRadar: (() -> Unit)? = null,
@@ -405,7 +406,9 @@ fun NavRail(
         put("rail_tv", RailEntryRow(Icons.Rounded.LiveTv, "TV", "rail_tv", onTv, selected = here == RailItem.TV))
         onSports?.let { put("rail_sports", RailEntryRow(Icons.Rounded.SportsSoccer, t("Sports"), "rail_sports", it)) }
         onRadar?.let { put("rail_radar", RailEntryRow(Icons.Rounded.Radar, t("Radar"), "rail_radar", it)) }
-        onLibrary?.let { put("rail_library", RailEntryRow(Icons.Rounded.Movie, "On Demand", "rail_library", it, selected = here == RailItem.LIBRARY)) }
+        onLibrary?.let { open ->
+            put("rail_library", RailEntryRow(Icons.Rounded.Tv, "TV Series", "rail_library", { open(true) }, selected = here == RailItem.LIBRARY && seriesSelected))
+        }
         put("rail_recordings", RailEntryRow(Icons.Rounded.FiberManualRecord, t("Recordings"), "rail_recordings", onRecordings))
     }
     // TV and the screen the menu is on never hide: the menu would lose its way back.
@@ -415,6 +418,9 @@ fun NavRail(
         for (tag in order) {
             if (tag !in kept && tag in hidden) continue
             movable[tag]?.let { add(it) }
+            if (tag == "rail_library" && onLibrary != null) {
+                add(RailEntryRow(Icons.Rounded.Movie, t("Movies"), "rail_movies", { onLibrary(false) }, selected = here == RailItem.LIBRARY && !seriesSelected))
+            }
             if (tag == "rail_library" && onOnlineSources != null) {
                 add(RailEntryRow(Icons.Rounded.Public, "Online Sources", "rail_online", onOnlineSources))
             }

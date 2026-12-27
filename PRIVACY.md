@@ -1,6 +1,6 @@
 # Colossus TV privacy
 
-Updated 27 December 2026 for Colossus TV 1.4.2.
+Updated 27 December 2026 for Colossus TV 1.4.3.
 
 ## Playlists and viewing
 
@@ -23,6 +23,8 @@ The shared Tiviate sync-code server and developer report relay are disabled. **S
 Your source addresses, bookmarks and Jellyfin session tokens are stored locally with an Android Keystore key. The player sends login details directly to the Jellyfin address you enter and stores the resulting session token without retaining your password. Use HTTPS. HTTP exposes credentials and streams to people who can observe your network. Remove the source to forget the connection on this device. You can revoke the session separately on your Jellyfin server.
 
 Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The Online Sources library is local to the installation and shared between adult profiles.
+
+Opening Online Sources requests public anime listings from Gotaku and Re:ANIME and downloads artwork from their image hosts. Disable **Discover anime from Gotaku and Re:ANIME** under **Viewing options** to stop these requests. Choosing a discovery card searches the enabled sources for that title.
 
 **Search all** sends your submitted query to enabled online services that support remote search. Sources with local filtering receive catalogue requests. Opening Home or Online Sources can request recent titles from connected Jellyfin servers. Browsing can cache public artwork on disk and keeps authenticated Jellyfin artwork in memory. The optional fallback setting can contact another listed video server for the same episode.
 

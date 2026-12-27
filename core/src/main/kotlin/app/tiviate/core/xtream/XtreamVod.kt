@@ -84,7 +84,8 @@ object XtreamVodJson {
                 "stream_id" -> id = scalar(r)?.toLongValue()
                 "is_adult" -> adult = yes(scalar(r))
                 "name" -> name = scalar(r)?.trim()
-                "stream_icon" -> poster = scalar(r)?.trim()?.ifEmpty { null }
+                "stream_icon" -> poster = firstString(r) ?: poster
+                "poster", "cover", "movie_image", "poster_url" -> { val art = firstString(r); if (poster == null) poster = art }
                 "category_id" -> cat = scalar(r)?.ifEmpty { null }
                 "rating" -> rating = scalar(r)?.trim()?.ifEmpty { null }
                 "container_extension" -> ext = scalar(r)?.trim()?.ifEmpty { null }
@@ -123,7 +124,8 @@ object XtreamVodJson {
                 "cast" -> cast = scalar(r)?.trim()?.ifEmpty { null }
                 "director" -> director = scalar(r)?.trim()?.ifEmpty { null }
                 "name" -> name = scalar(r)?.trim()
-                "cover" -> cover = scalar(r)?.trim()?.ifEmpty { null }
+                "cover" -> cover = firstString(r) ?: cover
+                "poster", "stream_icon", "poster_url" -> { val art = firstString(r); if (cover == null) cover = art }
                 "category_id" -> cat = scalar(r)?.ifEmpty { null }
                 "plot" -> plot = scalar(r)?.trim()?.ifEmpty { null }
                 "rating" -> rating = scalar(r)?.trim()?.ifEmpty { null }

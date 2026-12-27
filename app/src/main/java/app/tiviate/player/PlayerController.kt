@@ -529,6 +529,8 @@ class PlayerController(
         stop()
     }
 
+    fun clearScreenResume() { stoppedForScreen = null }
+
     /** Back on a screen with the video: the channel [pauseForScreen] stopped plays again, live. */
     fun resumeAfterScreen() {
         val (channel, userAgent) = stoppedForScreen ?: return

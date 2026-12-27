@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -104,18 +105,33 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** The Movies or the Series tab, kept between visits; the phone's Movies and Series buttons pick it. */
-object LibraryTab {
-    var series by mutableStateOf(false)
-}
-
 /**
  * Movies & Series home: a large picture of one title at the top (it follows the highlighted poster; until then it
  * turns through recent titles), then rows: Continue watching, Recently added, My list, Favorites and one per group.
  * Typing a search shows the matching posters instead.
  */
 @Composable
-fun LibraryScreen() {
+fun LibraryScreen(seriesTab: Boolean) {
+    val graph = LocalGraph.current
+    val nav = LocalNavigator.current
+    val phone = LocalFormFactor.current == FormFactor.PHONE
+    val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(graph.settings.latest)
+    val kids by graph.profiles.kidsOn.collectAsStateWithLifecycle(true)
+    Column(Modifier.fillMaxSize()) {
+        if (!phone) app.tiviate.ui.glass.GlassNavigation(settings, kids, null, seriesTab, null, choose = { group ->
+            if (settings.activePlaylistId != null) nav.homeGroup = group
+            nav.replaceAll(if (settings.activePlaylistId == null) Screen.Welcome else Screen.Home)
+        }, guide = {
+            if (settings.activePlaylistId == null) nav.replaceAll(Screen.Welcome)
+            else if (nav.previous == Screen.Guide) nav.back() else nav.push(Screen.Guide)
+        })
+        Box(Modifier.weight(1f)) { LibraryContent(seriesTab) }
+        if (phone && settings.activePlaylistId != null) PhoneBottomBar(if (seriesTab) PhoneTab.SERIES else PhoneTab.LIBRARY)
+    }
+}
+
+@Composable
+private fun LibraryContent(seriesTab: Boolean) {
     val graph = LocalGraph.current
     val tv = LocalFormFactor.current == FormFactor.TV
     val phone = !tv && LocalFormFactor.current == FormFactor.PHONE
@@ -125,24 +141,19 @@ fun LibraryScreen() {
     // -1: not looked up yet; null: no playlist has films, so the one in use (its tabs say they're empty, and why).
     val pid = (if (shownPid == -1L) return else shownPid) ?: settings.activePlaylistId
     if (pid == null) {
-        app.tiviate.ui.glass.SubscriptionSetup()
+        app.tiviate.ui.glass.SubscriptionSetup(seriesTab)
         return
     }
-    var seriesTab by LibraryTab::series
-    // My list's own tab: its titles and Continue watching only, nothing asked of the provider; Movies and Series show all.
-    // Each visit opens on it when My list has titles (back from a title, the tab stays as it was).
     val listed by remember(pid) { graph.library.marks(pid, LibraryRepository.MY_LIST) }.collectAsStateWithLifecycle(null)
-    var savedChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(listed != null) { if (savedChoice == null && listed != null) savedChoice = listed!!.isNotEmpty() }
+    var savedChoice by rememberSaveable { mutableStateOf(false) }
     val hasList = !phone && listed?.isNotEmpty() == true
-    val savedTab = hasList && savedChoice == true
+    val savedTab = hasList && savedChoice
     var searchBusy by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val search = query.trim()
     var heroImage by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
-    // Once My list is known: its tab, when there, comes before Movies and takes the first focus.
-    LaunchedEffect(listed != null) { if (listed != null) focusSoon(first) }
+    LaunchedEffect(Unit) { if (tv) focusSoon(first) }
     // TV: Left from the rows or the Movies tab opens the groups beside the menu (like Live TV); closing it goes back there.
     var drawer by remember { mutableStateOf(false) }
     var drawerUsed by remember { mutableStateOf(false) }
@@ -162,38 +173,29 @@ fun LibraryScreen() {
         // The highlighted title's picture, behind the top of the screen, fading into the background.
         if (!phone && search.isEmpty()) {
             Crossfade(heroImage, animationSpec = if (ThemeState.animations) tween(450) else snap(), label = "hero") { image ->
-                if (image != null) {
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.62f)) {
-                        RemoteImage(image, Modifier.fillMaxSize().testTag("library_hero_image"))
-                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Tokens.Background, 0.38f to Tokens.Background.copy(alpha = 0.85f), 1f to Tokens.Background.copy(alpha = 0.15f))))
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Tokens.Background.copy(alpha = 0f), 1f to Tokens.Background)))
-                    }
+                Box(Modifier.fillMaxWidth().fillMaxHeight(0.62f)) {
+                    app.tiviate.ui.glass.Cover(-1, image, Modifier.fillMaxSize().testTag("library_hero_image"), wide = true)
+                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Tokens.Background, 0.38f to Tokens.Background.copy(alpha = 0.85f), 1f to Tokens.Background.copy(alpha = 0.15f))))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Tokens.Background.copy(alpha = 0f), 1f to Tokens.Background)))
                 }
             }
         }
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = Tokens.SafeMargin).padding(top = Tokens.SafeMargin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!phone) {
-                        Box(Modifier.size(46.dp).background(Tokens.Cyan.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                            androidx.tv.material3.Icon(Icons.Rounded.Movie, contentDescription = null, tint = Tokens.Cyan, modifier = Modifier.size(24.dp))
-                        }
-                        Text("On Demand", modifier = Modifier.padding(start = 4.dp, end = 12.dp), style = TextStyle(color = Tokens.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp))
-                    }
                     // Left on the first tab led nowhere (a viewer's email): it opens the groups and the menu too.
                     val leftOpens = if (tv) Modifier.onPreviewKeyEvent { e ->
                         (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft).also { if (it) openDrawer(fromTabs = true) }
                     } else Modifier
-                    // Phones: the bottom bar's Movies and Series tabs pick the tab; the page says which it is.
-                    if (phone) Text(if (seriesTab) "On Demand · Series" else "On Demand · Movies", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = Tokens.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp))
+                    val section = if (seriesTab) "TV Series" else t("Movies")
+                    if (phone) Text(section, style = TextStyle(color = Tokens.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold))
                     else {
-                        if (hasList) Chip(t("My list"), savedTab, "library_tab_mylist", Modifier.focusRequester(first).then(leftOpens)) { savedChoice = true }
-                        Chip(t("Movies"), !savedTab && !seriesTab, "library_tab_movies", if (hasList) Modifier else Modifier.focusRequester(first).then(leftOpens)) { savedChoice = false; seriesTab = false }
-                        Chip(t("Series"), !savedTab && seriesTab, "library_tab_series") { savedChoice = false; seriesTab = true }
-                    }
-                    if (!phone) {
-                        Box(Modifier.weight(1f))
-                        Box(Modifier.width(340.dp)) { SearchField(query, searchBusy && search.isNotEmpty()) { query = it } }
+                        Chip(section, !savedTab, if (seriesTab) "library_tab_series" else "library_tab_movies",
+                            Modifier.focusRequester(first).then(leftOpens)) { savedChoice = false }
+                        if (hasList) Chip(t("My list"), savedTab, "library_tab_mylist") { savedChoice = true }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            Box(Modifier.widthIn(max = 340.dp)) { SearchField(query, searchBusy && search.isNotEmpty()) { query = it } }
+                        }
                     }
                 }
                 if (phone) SearchField(query, searchBusy && search.isNotEmpty()) { query = it }
@@ -225,7 +227,6 @@ fun LibraryScreen() {
                     )
                 }
             }
-            if (phone) PhoneBottomBar(if (seriesTab) PhoneTab.SERIES else PhoneTab.LIBRARY)
         }
         if (drawer) LibraryDrawer(pid, seriesTab) { drawer = false }
         holding?.let { ResumeMenu(it, onRemove = { removing = it.progress.itemKey }) { holding = null } }
@@ -286,7 +287,7 @@ private fun LibraryDrawer(pid: Long, series: Boolean, onClose: () -> Unit) {
                 if (nav.current != Screen.Guide) nav.push(Screen.Guide)
             },
             onSettings = { go(Screen.Settings) },
-            onLibrary = onClose,
+            onLibrary = { onClose(); nav.library(it) }, seriesSelected = series,
             onOnlineSources = { go(Screen.OnlineSources) },
             onRecordings = { go(Screen.Recordings) },
             onSports = if (settings.showSports && (hasGuide || settings.sports.sportsScores)) ({ go(Screen.Sports) }) else null,
@@ -396,7 +397,7 @@ private fun HomeRows(
 
     // The hero: the highlighted title; until one is highlighted, recent titles in turn (every 8 s, not without animations).
     var highlighted by remember(series, saved) { mutableStateOf<Any?>(null) }
-    val pool: List<Any> = if (saved) (savedSeries.filter { it.backdrop != null } + savedMovies).take(6) else if (series) heroSeries else recent.take(6)
+    val pool: List<Any> = if (saved) (savedSeries.filter { it.backdrop != null || it.cover != null } + savedMovies).take(6) else if (series) heroSeries else recent.take(6)
     var turn by remember(series, saved) { mutableIntStateOf(0) }
     LaunchedEffect(pool.size, highlighted == null, ThemeState.animations) {
         if (highlighted != null || pool.size < 2 || !ThemeState.animations) return@LaunchedEffect
@@ -413,8 +414,8 @@ private fun HomeRows(
         filmDetails[id] = graph.library.movieDetails(playlist, id, offline = saved)
     }
     val image = when (shown) {
-        is MovieEntity -> filmDetails[shown.streamId]?.backdrop
-        is SeriesEntity -> shown.backdrop
+        is MovieEntity -> filmDetails[shown.streamId]?.backdrop ?: shown.poster
+        is SeriesEntity -> shown.backdrop ?: shown.cover
         else -> null
     }
     LaunchedEffect(image) { onHeroImage(image) }
@@ -559,7 +560,7 @@ private fun EmptyLibrary(pid: Long, series: Boolean) {
             if (series) t("This playlist has no series yet.") else t("This playlist has no films yet."),
             style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold),
         )
-        Text("On Demand uses your IPTV subscription. Refresh your playlist if films or series have been added.",
+        Text("Refresh your IPTV playlist to check for newly added films and TV series.",
             style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
         problems[pid]?.let {
             Text(tf("The provider's list could not be loaded: %s", it), modifier = Modifier.testTag("library_problem"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))

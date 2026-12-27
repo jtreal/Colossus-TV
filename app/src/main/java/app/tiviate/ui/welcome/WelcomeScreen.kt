@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Description
@@ -133,8 +134,10 @@ fun WelcomeScreen() {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            ActionButton("On Demand", { nav.push(Screen.Library) }, Modifier.heightIn(min = 52.dp),
-                tag = "on_demand", icon = Icons.Rounded.Movie)
+            ActionButton("TV Series", { nav.library(true) }, Modifier.heightIn(min = 52.dp),
+                tag = "tv_series", icon = Icons.Rounded.Tv)
+            ActionButton(t("Movies"), { nav.library(false) }, Modifier.heightIn(min = 52.dp),
+                tag = "movies", icon = Icons.Rounded.Movie)
             ActionButton("Online Sources", { nav.push(Screen.OnlineSources) }, Modifier.heightIn(min = 52.dp),
                 tag = "online_sources", icon = Icons.Rounded.Public)
         }

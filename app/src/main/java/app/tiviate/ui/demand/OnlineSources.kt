@@ -17,11 +17,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.paint
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -32,6 +37,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
+import app.tiviate.R
 import app.tiviate.ui.*
 import app.tiviate.ui.components.*
 import app.tiviate.ui.glass.*
@@ -42,6 +48,22 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
 private enum class Page { SOURCES, LIBRARY, JELLYFIN, ADD, PREVIEW, BROWSE, PROXY, FIND, DOWNLOADS, OPTIONS }
+
+/** Keep the statue on the right as the viewport narrows, with a darker field behind the source list. */
+@Composable
+private fun Modifier.sourcesBackdrop(): Modifier {
+    val shade = remember {
+        Brush.horizontalGradient(0f to Color(0xe002133e), .55f to Color(0x86091e59), 1f to Color(0x33081b59))
+    }
+    val fade = remember {
+        Brush.verticalGradient(0f to Color(0x66041238), .18f to Color.Transparent,
+            .52f to Color(0x99091856), 1f to Midnight)
+    }
+    return paint(
+        painterResource(R.drawable.colossus_harbour), sizeToIntrinsics = false,
+        alignment = BiasAlignment(.55f, -1f), contentScale = ContentScale.Crop,
+    ).background(shade).background(fade)
+}
 
 /** Let narrow windows show all source actions without a hidden horizontal swipe. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,7 +92,7 @@ fun OnlineSources() {
     val api = remember(routing) { Sources(app,graph.http,routing) }
     val usedFallback by api.usedFallback.collectAsState()
     var opts by remember {mutableStateOf(ViewingOptions.load(app))}
-    val images = providerImages(api,opts.lowMemory)
+    val art = rememberOnlineArt(api, opts.lowMemory, data.sources)
     val visit = remember(api,opts.lowMemory){Visit(api,opts.lowMemory)}
     val settings by graph.settings.screenSettings.collectAsState(initial=graph.settings.latest)
     val profile=settings.activeProfileId ?: 0L
@@ -123,6 +145,8 @@ fun OnlineSources() {
     val sources = remember(data.sources,data.disabled){data.sources + demo + providers.map { it.row().copy(enabled=it.id !in data.disabled) }}
     val enabled=remember(sources){sources.filter{it.enabled}.associateBy{it.id}}
     val recent=rememberRecent(api,data.sources,ready && mode==Page.SOURCES && playing==null)
+    val discovery = rememberDiscovery(api, ready && opts.discovery && mode == Page.SOURCES && playing == null, opts.lowMemory)
+    var highlighted by remember(api, opts.discovery) { mutableStateOf<Feature?>(null) }
     val resume=remember(watched,enabled){watched.filter{it.pos>0 && !it.done && it.ref.source in enabled}.take(14).map{it.ref}}
     val bookmarkKeys=remember(data.saved){data.saved.mapTo(hashSetOf()){it.key}}
     LaunchedEffect(findTerm,sources,visit) {
@@ -259,7 +283,7 @@ fun OnlineSources() {
     }
     val compact = LocalConfiguration.current.screenWidthDp < 720
     val wide = LocalConfiguration.current.screenWidthDp >= 960
-    Column(Modifier.fillMaxSize().background(GlassBackdrop).padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 18.dp),
+    Column(Modifier.fillMaxSize().sourcesBackdrop().padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             TabletBack { back() }
@@ -312,9 +336,15 @@ fun OnlineSources() {
                     itemsIndexed(findRows,key={_,item->item.key}) { index,result->
                         val owner=enabled[result.source] ?: return@itemsIndexed
                         FocusSurface(onClick={positions.cards[findGrid] = result.key; open(owner,result)},container=Pane,scale=1.025f,modifier=entry(index, result).height(106.dp)) {
-                            Column(Modifier.padding(14.dp)) {
-                                Copy(result.display.ifBlank{result.name},17,lines=2)
-                                Copy(owner.name,14,colour=Mist)
+                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(74.dp).fillMaxHeight().clip(RoundedCornerShape(10.dp))) {
+                                    ProviderPoster(result.image, art.forItem(result))
+                                }
+                                Column(Modifier.padding(10.dp)) {
+                                    Copy(result.display.ifBlank{result.name},16,lines=2)
+                                    Copy(owner.name,14,colour=Mist)
+                                    if (result.detail.isNotBlank() && result.detail != owner.name) Copy(result.detail,13,colour=Mist)
+                                }
                             }
                         }
                     }
@@ -333,14 +363,19 @@ fun OnlineSources() {
                     }
 
                 }
-                val origin = remember {
-                    positions.source?.takeIf { it in enabled } ?: providers.firstOrNull { it.id in enabled }?.id
+                val origin = remember { positions.source?.takeIf { it in enabled } }
+                val feeds = if (opts.discovery) DiscoveryFeed.entries.filter { discovery[it]?.isNotEmpty() == true } else emptyList()
+                val feature = if (feeds.isEmpty()) null else highlighted ?: discovery[feeds.first()]?.firstOrNull()
+                fun discover(name: String) {
+                    find = name
+                    findTerm = name
+                    show(Page.FIND)
                 }
                 val firstSource = remember { FocusRequester() }
                 val columns = if (compact) 1 else if (wide) 4 else 3
                 val groups = providers.chunked(columns)
                 val providerIndex = groups.indexOfFirst { group -> group.any { it.id == origin } }
-                val offset = 2 + (if (resume.isNotEmpty()) 1 else 0) + (if (recent.isNotEmpty()) 1 else 0)
+                val offset = 2 + (if (feature != null) 1 else 0) + feeds.size + (if (resume.isNotEmpty()) 1 else 0) + (if (recent.isNotEmpty()) 1 else 0)
                 val sourceRow = if (providerIndex >= 0) offset + providerIndex else
                     offset + groups.size + 2 + (data.sources + demo).indexOfFirst { it.id == origin }.coerceAtLeast(0)
                 focusWhenShown(firstSource) {
@@ -348,14 +383,21 @@ fun OnlineSources() {
                         sourcesScroll.scrollToItem(sourceRow)
                 }
                 LazyColumn(state=sourcesScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)) {
-                    item { SourceActions(compact) {
+                    item(key = "actions") { SourceActions(compact) {
                         Pill("Search all",Icons.Rounded.Search,true,true,if (origin == null) Modifier.focusRequester(firstSource) else Modifier){show(Page.FIND)}
+                        Pill("Providers", Icons.Rounded.List, small=true) {
+                            scope.launch { sourcesScroll.scrollToItem(offset - 1) }
+                        }
                         Pill("Downloads",Icons.Rounded.Download,small=true){show(Page.DOWNLOADS)}
                         Pill("Viewing options",Icons.Rounded.Tune,small=true){optionsFrom=mode;show(Page.OPTIONS)}
                     } }
-                    if(resume.isNotEmpty()) item {OnlineStrip("Continue watching",resume,progress,::openWatch)}
-                    if(recent.isNotEmpty()) item {OnlineStrip("Recently added · Jellyfin",recent,progress,::openWatch)}
-                    item {Copy("Anime, cartoons & TV",21,Modifier.padding(top=5.dp))}
+                    if (feature != null) item(key = "feature") { FeaturedAnime(feature, art.public, compact, ::discover) }
+                    if(resume.isNotEmpty()) item(key = "resume") {OnlineStrip("Continue watching",resume,progress,art,::openWatch)}
+                    if(recent.isNotEmpty()) item(key = "recent") {OnlineStrip("Recently added · Jellyfin",recent,progress,art,::openWatch)}
+                    items(feeds, key = { it.name }) { feed ->
+                        DiscoveryRow(feed, discovery[feed].orEmpty(), art.public, { highlighted = it }, ::discover)
+                    }
+                    item(key = "providers") {Copy("Anime, cartoons & TV",21,Modifier.padding(top=5.dp))}
                     items(groups) { group ->
                         ProviderRow(group,columns,data.disabled,visit.health,{ open(it) },::toggleProvider) { id ->
                             if (origin == id) Modifier.focusRequester(firstSource) else Modifier
@@ -422,7 +464,7 @@ fun OnlineSources() {
                             open(source)
                         }
                     }
-                    if (!login) Copy("For an IPTV subscription, use Add playlist. Its channels appear in Live TV and its films and series in On Demand.",15,colour=Mist,lines=3)
+                    if (!login) Copy("For an IPTV subscription, use Add playlist. Its channels appear in Live TV and its films and shows in Movies and TV Series.",15,colour=Mist,lines=3)
                 }
             }
             Page.PREVIEW -> {
@@ -454,7 +496,6 @@ fun OnlineSources() {
                 val request=listOf(listing,retry,api,visit)
                 var titles by remember(request){mutableStateOf<List<Title>?>(null)}
                 var usedAlternate by remember(request){mutableStateOf(false)}
-                val jellyImages=if(source?.kind=="jellyfin") providerImages(api,opts.lowMemory,source) else null
                 LaunchedEffect(request) {
                     problem=""
                     if(listing==null) return@LaunchedEffect
@@ -619,10 +660,7 @@ fun OnlineSources() {
                                     val poster = owner.kind == "builtin" && item.kind == "show"
                                     FocusSurface(onClick = { positions.cards[grid] = item.key; open(owner,item) },modifier=entry(index, item).fillMaxWidth().aspectRatio(if (poster) .78f else 1.78f)) {
                                         Box(Modifier.fillMaxSize()) {
-                                            if(owner.kind=="jellyfin" && jellyImages!=null) ProviderPoster(item.image,jellyImages)
-                                            else if(owner.kind=="jellyfin") Cover(-1,null,Modifier.fillMaxSize())
-                                            else if(owner.kind=="builtin") ProviderPoster(item.image,images)
-                                            else Cover(-1,item.image.takeIf { it.isNotBlank() },Modifier.fillMaxSize())
+                                            ProviderPoster(item.image, art.forItem(item))
                                             Icon(if (item.kind in listOf("play","embed","episode","server")) Icons.Rounded.PlayCircle else Icons.Rounded.Folder,
                                                 null,Modifier.align(Alignment.BottomStart).padding(12.dp).size(34.dp),tint=Color.White)
                                         }

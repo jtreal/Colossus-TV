@@ -41,7 +41,7 @@ sealed interface Screen {
     /** Settings → Remote buttons. */
     data object RemoteButtonSettings : Screen
     /** Movies & Series (Xtream accounts). */
-    data object Library : Screen
+    data class Library(val series: Boolean) : Screen
     /** A Movies & Series row in full: a group ([category]), every title ([all]) or the newest films first ([newest]). */
     /** Someone from a title's cast (TMDB). */
     data class Person(val playlistId: Long, val personId: Long) : Screen
@@ -67,6 +67,14 @@ class Navigator(initial: Screen) {
     val canGoBack: Boolean get() = stack.size > 1
     /** The screen under the current one, if any. */
     val previous: Screen? get() = stack.getOrNull(stack.lastIndex - 1)
+
+    internal var homeGroup: app.tiviate.data.Category? = null
+
+    /** Movies and TV Series are siblings. Switching sections must not stack up Back presses. */
+    fun library(series: Boolean) {
+        val target = Screen.Library(series)
+        if (current is Screen.Library) stack[stack.lastIndex] = target else push(target)
+    }
 
     fun push(screen: Screen) {
         if (stack.last() != screen) stack.add(screen)

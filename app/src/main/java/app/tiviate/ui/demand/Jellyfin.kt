@@ -10,16 +10,37 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class Marker(val intro:Boolean,val start:Long,val stop:Long)
+/** Prefer the item’s own art. An episode can also inherit its series or season poster. */
+internal fun jellyfinArt(base: String, row: JSONObject): String {
+    val valid = Regex("[a-zA-Z0-9_-]{1,90}")
+    val id = row.optString("Id").takeIf { valid.matches(it) } ?: return ""
+    val tags = row.optJSONObject("ImageTags")
+    fun image(key: String, type: String) = "$base/Items/$key/Images/$type?maxWidth=360"
+    if (tags?.has("Primary") == true) return image(id,"Primary")
+    if (tags?.has("Thumb") == true) return image(id,"Thumb")
+    if (row.optJSONArray("BackdropImageTags")?.length()?.let { it > 0 } == true) return image(id,"Backdrop")
+    for (field in listOf("ParentThumbItemId","SeriesId","SeasonId","ParentBackdropItemId")) {
+        val parent = row.optString(field).takeIf { it != "null" && valid.matches(it) } ?: continue
+        return image(parent, when(field) {
+            "ParentThumbItemId" -> "Thumb"
+            "ParentBackdropItemId" -> "Backdrop"
+            else -> "Primary"
+        })
+    }
+    return ""
+}
+
 internal fun Sources.jellyfinPage(s:Source,parent:Title?,term:String="",recent:Boolean=false):List<Title> {
     val query=term.trim()
     val offset=parent?.type?.toIntOrNull() ?: 0
     val limit=if(ViewingOptions.load(app).lowMemory) 36 else 72
     val base=s.address
     val user=Uri.encode(s.user)
-    val args="userId=$user&enableUserData=true"
+    val artwork = "enableImages=true&imageTypeLimit=1&enableImageTypes=Primary,Thumb,Backdrop&fields=PrimaryImageAspectRatio"
+    val args="userId=$user&enableUserData=true&$artwork"
     val url=when {
-        recent -> "$base/Users/$user/Items/Latest?limit=12&includeItemTypes=Movie,Episode&groupItems=false"
-        parent==null && query.isBlank() -> "$base/UserViews?userId=$user"
+        recent -> "$base/Users/$user/Items/Latest?limit=12&includeItemTypes=Movie,Episode&groupItems=false&$artwork"
+        parent==null && query.isBlank() -> "$base/UserViews?userId=$user&$artwork"
         parent==null || parent.kind=="results" -> "$base/Items?$args&recursive=true&includeItemTypes=Movie,Episode,Series&searchTerm=${Uri.encode(parent?.link ?: query)}&limit=$limit&startIndex=$offset"
         else -> "$base/Items?$args&parentId=${Uri.encode(parent.link)}&sortBy=SortName&limit=$limit&startIndex=$offset"
     }
@@ -31,7 +52,7 @@ internal fun Sources.jellyfinPage(s:Source,parent:Title?,term:String="",recent:B
         val type=row.optString("Type")
         val folder=row.optBoolean("IsFolder") || type in setOf("CollectionFolder","Folder","Series","Season","BoxSet","UserView")
         if(!folder && row.optString("MediaType")!="Video" && type !in setOf("Movie","Episode","Video","MusicVideo")) return@mapNotNull null
-        val poster=if(row.optJSONObject("ImageTags")?.has("Primary")==true) "$base/Items/$id/Images/Primary?maxWidth=360" else ""
+        val poster=jellyfinArt(base, row)
         val u=row.optJSONObject("UserData")
         val pos=(u?.optLong("PlaybackPositionTicks") ?: 0L)/10000L
         val number=if(type=="Episode") row.optInt("IndexNumber") else 0
@@ -44,7 +65,9 @@ internal fun Sources.jellyfinPage(s:Source,parent:Title?,term:String="",recent:B
             "S${row.optInt("ParentIndexNumber")} E$number",name).joinToString(" · ") else name
         val link=if(folder) id else "$base/Videos/$id/stream?static=true"
         Title(name,if(folder) "folder" else "play",link,
-            listOf(type,row.optString("ProductionYear"),row.optString("SeriesName")).filter{it.isNotBlank()}.joinToString(" · "),
+            listOf(type,row.optString("ProductionYear"),row.optString("SeriesName"),
+                row.optDouble("CommunityRating").takeIf { it > 0 }?.let { "★ $it" }.orEmpty()
+            ).filter{it.isNotBlank() && it != "null"}.joinToString(" · "),
             poster,source=s.id,position=pos,watched=u?.optBoolean("Played")==true,
             duration=row.optLong("RunTimeTicks")/10000L,order=number,display=episode,season=season)
     }

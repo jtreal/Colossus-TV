@@ -278,18 +278,23 @@ private fun GuideScreenBody() {
         sheet = SheetTarget(channelAt(state.row)?.playlistId ?: pid, channelAt(state.row), category, state.focused?.programme?.title, state.focused?.programme?.startMs, state.focused?.programme?.stopMs)
     }
 
+    fun fullscreen() {
+        if (nav.previous == Screen.Player) nav.back()
+        else { nav.back(); nav.push(Screen.Player) }
+    }
+
     /** OK on [block] of [channel]: what aired plays from the archive, fullscreen (true); otherwise the channel live. */
     fun okOn(channel: app.tiviate.data.db.ChannelEntity, block: FocusBlock?): Boolean {
         val nowMs = System.currentTimeMillis()
         // A programme that already aired plays from the channel's archive (catch-up), fullscreen.
         // (Also where the guide has no information: that half hour of the archive.)
         if (block != null && block.stopMs <= nowMs && !settings.alwaysExternalPlayer && vm.playCatchup(channel, block)) {
-            nav.back()
+            fullscreen()
             return true
         }
         // Other programmes play the channel live; a programme's description is in the long-OK menu.
         when {
-            channel.stableKey == current?.stableKey -> nav.back() // already playing: go fullscreen, no reconnect
+            channel.stableKey == current?.stableKey -> fullscreen() // already playing: go fullscreen, no reconnect
             settings.alwaysExternalPlayer -> app.tiviate.player.ExternalPlayer.open(activity ?: return false, channel.streamUrl, channel.name, useRemembered = true)
             else -> vm.tune(channel) // preview it here; a second OK goes fullscreen
         }
@@ -473,7 +478,7 @@ private fun GuideScreenBody() {
             // Moved back (or ahead) in time: Back returns to what is on now first.
             !state.followsNow -> { state.backToNow(System.currentTimeMillis(), rowProgrammes(state.row)); tick++ }
             backOut -> side = SideNav.GROUPS
-            backToVideo -> nav.back()
+            backToVideo || nav.previous is Screen.Library -> nav.back()
             nav.entries.firstOrNull() == Screen.Home -> nav.replaceAll(Screen.Home)
             else -> leave()
         }
@@ -534,7 +539,7 @@ private fun GuideScreenBody() {
                     onTv = { side = SideNav.GROUPS },
                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
                     onOnlineSources = if (!kids) ({ side = SideNav.GRID; nav.push(Screen.OnlineSources) }) else null,
-                    onLibrary = if (!kids) ({ side = SideNav.GRID; GuideLaunch.menuOnLibrary = true; nav.push(Screen.Library) }) else null,
+                    onLibrary = if (!kids) ({ series -> side = SideNav.GRID; GuideLaunch.menuOnLibrary = true; nav.library(series) }) else null,
                     onRecordings = { side = SideNav.GRID; nav.push(Screen.Recordings) },
                     onSports = if (settings.showSports && (hasGuide || settings.sports.sportsScores)) ({ side = SideNav.GRID; nav.push(Screen.Sports) }) else null,
                     onRadar = if (settings.showRadar && hasGuide && !kids) ({ side = SideNav.GRID; nav.push(Screen.Radar) }) else null,
@@ -597,7 +602,7 @@ private fun GuideScreenBody() {
             if (!settings.guideOverlay) Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).testTag("guide_preview")
                 .then(if (tablet) Modifier.focusProperties { canFocus=false }.clickable {
                     if (current != null) {
-                        if (nav.previous == Screen.Player) nav.back() else nav.replaceAll(Screen.Player)
+                        fullscreen()
                     } else channelAt(state.row)?.let { okOn(it, null) }
                 } else Modifier), contentAlignment = Alignment.Center) {
                 val playback by graph.player.engine.state.collectAsStateWithLifecycle()
@@ -797,7 +802,7 @@ private fun GuideScreenBody() {
             t, onClose = { sheet = null }, onDescription = state.focused?.let { b -> { details = b } }, onMessage = { toast = it },
             // Any channel's programmes as a list (GitHub issue #7).
             onProgrammes = t.channel?.let { c -> { tabsFocused = false; openList(c) } },
-            onStartedOver = { nav.back() }, // fullscreen, as for a programme from the archive
+            onStartedOver = { fullscreen() }, // fullscreen, as for a programme from the archive
         )
     }
     toast?.let { app.tiviate.ui.player.Toast(it) }

@@ -496,7 +496,7 @@ class Assistant internal constructor(
             "search" -> Screen.Search
             "sports" -> Screen.Sports
             "radar" -> Screen.Radar
-            "movies_series" -> Screen.Library
+            "movies_series" -> Screen.Library(series = false)
             "recordings" -> Screen.Recordings
             "settings" -> Screen.Settings
             "multi_view" -> Screen.MultiView

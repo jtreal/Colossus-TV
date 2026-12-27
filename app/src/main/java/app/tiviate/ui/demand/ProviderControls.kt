@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import app.tiviate.ui.components.*
+import app.tiviate.ui.images.imageHttpClient
 import app.tiviate.ui.glass.*
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -116,17 +117,26 @@ private object Covers {
 internal fun providerImages(api:Sources,low:Boolean,jelly:Source?=null):ImageLoader {
     val app=LocalContext.current.applicationContext
     val loader=remember(api,low,jelly) {
-        val client=jelly?.let { api.playerClient(it) } ?: api.routed
+        val client = jelly?.let { api.playerClient(it) } ?: imageHttpClient(api.routed)
         ImageLoader.Builder(app).diskCache(if(jelly==null) Covers.cache(app) else null)
             .memoryCache { coil3.memory.MemoryCache.Builder().maxSizeBytes((if(low) 6L else 18L)*1024*1024).build() }
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }.build()
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+                add(coil3.svg.SvgDecoder.Factory())
+            }.build()
     }
     DisposableEffect(loader) { onDispose { loader.shutdown() } }
     return loader
 }
 @Composable
-internal fun ProviderPoster(image: String, loader: ImageLoader) {
-    Cover(-1,null,Modifier.fillMaxSize())
-    if (image.isNotBlank()) AsyncImage(model=image, imageLoader=loader, contentDescription=null,
-        modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+internal fun ProviderPoster(image: String, loader: ImageLoader, fallback: String = "") {
+    // Keep a placeholder only while loading. Successful posters no longer draw the harbour underneath.
+    var url by remember(image, fallback) { mutableStateOf(image.ifBlank { fallback }) }
+    var loaded by remember(url, loader) { mutableStateOf(false) }
+    if (!loaded) Cover(-1, null, Modifier.fillMaxSize(), wide = true)
+    if (url.isNotBlank()) AsyncImage(
+        model = url, imageLoader = loader, contentDescription = null, modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop, onSuccess = { loaded = true },
+        onError = { if (fallback.isNotBlank() && url != fallback) url = fallback },
+    )
 }

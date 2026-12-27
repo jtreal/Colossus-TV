@@ -109,16 +109,14 @@ fun PhoneBottomBar(selected: PhoneTab, onHome: Boolean = false) {
         val library by remember(pid) { graph.library.shownCount(pid) }.collectAsState(initial = 0)
         if (library > 0 || selected == PhoneTab.LIBRARY) {
             BarItem(Icons.Rounded.Movie, t("Movies"), selected == PhoneTab.LIBRARY, "tab_library") {
-                app.tiviate.ui.library.LibraryTab.series = false
-                if (selected != PhoneTab.LIBRARY) { nav.replaceAll(Screen.Player); nav.push(Screen.Library) }
+                if (selected != PhoneTab.LIBRARY) nav.library(false)
             }
         }
         // Series beside Movies (report #159, sofiane): the same Movies & Series screen, on its Series tab.
         val series by remember(pid) { graph.library.shownSeriesCount(pid) }.collectAsState(initial = 0)
         if (series > 0 || selected == PhoneTab.SERIES) {
-            BarItem(Icons.Rounded.Tv, t("Series"), selected == PhoneTab.SERIES, "tab_series") {
-                app.tiviate.ui.library.LibraryTab.series = true
-                if (selected != PhoneTab.SERIES) { nav.replaceAll(Screen.Player); nav.push(Screen.Library) }
+            BarItem(Icons.Rounded.Tv, "TV Series", selected == PhoneTab.SERIES, "tab_series") {
+                if (selected != PhoneTab.SERIES) nav.library(true)
             }
         }
         // GitHub #190 (trmdi), discussion #189: Ask Tiviate in the bar, as it answers about everything, not one channel.
@@ -290,7 +288,8 @@ fun ViewChips(
             val nav = LocalNavigator.current
             val kids by app.tiviate.ui.LocalGraph.current.profiles.kidsOn.collectAsState(initial = true)
             if (!kids) {
-                Pill("On Demand", false, Modifier.testTag("phone_on_demand")) { nav.push(Screen.Library) }
+                Pill("TV Series", false, Modifier.testTag("phone_series")) { nav.library(true) }
+                Pill(t("Movies"), false, Modifier.testTag("phone_movies")) { nav.library(false) }
                 Pill("Online Sources", false, Modifier.testTag("phone_online_sources")) { nav.push(Screen.OnlineSources) }
             }
             actions.forEach { a -> Pill(a.label, false, Modifier.testTag(a.tag), onClick = a.onClick) }

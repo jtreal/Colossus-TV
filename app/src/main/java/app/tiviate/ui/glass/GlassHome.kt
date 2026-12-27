@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,7 +78,10 @@ internal fun GlassHome() {
     val stars by remember(id) { graph.channels.favoriteKeys(id) }.collectAsStateWithLifecycle(emptySet())
     val now = rememberNow()
     val version by remember { graph.channels.guideVersion() }.collectAsStateWithLifecycle(0L)
-    var saved by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var saved by rememberSaveable(id) { mutableStateOf(nav.homeGroup?.let { Category.remember(it) }) }
+    LaunchedEffect(Unit) {
+        nav.homeGroup?.let { saved = Category.remember(it); nav.homeGroup = null }
+    }
     val category = if (s.favoritesOnly) Category.Favorites else Category.restore(saved)
     val scope = rememberCoroutineScope()
     val scroller = rememberScrollState()
@@ -116,7 +120,6 @@ internal fun GlassHome() {
     }
     fun guide() {
         app.tiviate.ui.guide.GuideLaunch.startGroup = category
-        nav.push(Screen.Player)
         nav.push(Screen.Guide)
     }
     fun play(c: ChannelEntity) {
@@ -267,36 +270,7 @@ internal fun GlassHome() {
                     Spacer(Modifier.height(34.dp))
                 }
             }
-            Row(Modifier.fillMaxWidth().height(header)
-                // Nested horizontal scrolling can otherwise trap Down on a tab or pick the adjacent favourite action.
-                .onPreviewKeyEvent { event ->
-                    val key = event.nativeKeyEvent
-                    if (primaryReady && key.action == android.view.KeyEvent.ACTION_DOWN &&
-                        key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
-                        first.requestFocus()
-                    } else false
-                }
-                .background(Color(0xff041442)).padding(horizontal = edge),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (small) 9.dp else 18.dp)) {
-                Wordmark(small)
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Tab("Live TV", category == Category.All || s.favoritesOnly, small) { choose(Category.All) }
-                    Tab(t("TV guide"), false, small) { guide() }
-                    if (!kids) {
-                        Tab("On Demand", false, small) { nav.push(Screen.Library) }
-                        Tab("Online Sources", false, small) { nav.push(Screen.OnlineSources) }
-                    }
-                    if (s.showFavoritesGroup && !s.favoritesOnly) Tab(t("Favourites"), category == Category.Favorites, small) { choose(Category.Favorites) }
-                    if (!kids) {
-                        Tab(t("Recordings"), false, small) { nav.push(Screen.Recordings) }
-                        Tab(t("Multi-view"), false, small) { nav.push(Screen.MultiView) }
-                    }
-                    if (s.showSports) Tab(t("Sports"), false, small) { nav.push(Screen.Sports) }
-                }
-                Utility(Icons.Rounded.Search, t("Search")) { nav.push(Screen.Search) }
-                if (!kids) Utility(Icons.Rounded.Settings, t("Settings")) { nav.push(Screen.Settings) }
-                Clock(TextStyle(color = Color.White, fontWeight = FontWeight.Medium, fontSize = if (small) 16.sp else 20.sp))
-            }
+            GlassNavigation(s, kids, category, null, first.takeIf { primaryReady }, ::choose, ::guide)
         }
     }
     // This sheet draws in the screen's parent Box, so it must be placed above the scrolling content.
@@ -307,6 +281,60 @@ internal fun GlassHome() {
         }) {
             upcoming = null
             play(c)
+        }
+    }
+}
+
+/** The same destinations stay in reach while browsing either half of the IPTV library. */
+@Composable
+internal fun GlassNavigation(
+    s: AppSettings, kids: Boolean, category: Category?, series: Boolean?, first: FocusRequester?,
+    choose: (Category) -> Unit, guide: () -> Unit,
+) {
+    val nav = LocalNavigator.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val small = maxWidth < 1100.dp || maxHeight < 680.dp
+        val narrow = maxWidth < 960.dp
+        val edge = maxWidth * (if (narrow) .025f else .047f)
+        Row(Modifier.fillMaxWidth().height(if (small) 63.dp else 86.dp)
+            .onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                if (first != null && key.action == android.view.KeyEvent.ACTION_DOWN &&
+                    key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
+                    first.requestFocus()
+                } else false
+            }
+            .background(Color(0xff041442)).padding(horizontal = edge),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (small) 9.dp else 18.dp)) {
+            if (series != null && LocalFormFactor.current == FormFactor.TABLET) TabletBack { nav.back() }
+            if (!narrow) Wordmark(small) else ColossusMark(Modifier.size(32.dp))
+            val tabs = rememberScrollState()
+            Row(Modifier.weight(1f).drawWithContent {
+                drawContent()
+                val edgeWidth = 30.dp.toPx()
+                val bar = Color(0xff041442)
+                if (tabs.canScrollForward) drawRect(Brush.horizontalGradient(
+                    listOf(Color.Transparent, bar), startX = size.width - edgeWidth, endX = size.width))
+                if (tabs.canScrollBackward) drawRect(Brush.horizontalGradient(
+                    listOf(bar, Color.Transparent), endX = edgeWidth))
+            }.horizontalScroll(tabs), verticalAlignment = Alignment.CenterVertically) {
+                Tab("Live TV", series == null && (category == Category.All || s.favoritesOnly), small) { choose(Category.All) }
+                Tab(t("TV guide"), false, small) { guide() }
+                if (!kids) {
+                    Tab("TV Series", series == true, small) { nav.library(true) }
+                    Tab(t("Movies"), series == false, small) { nav.library(false) }
+                    Tab("Online Sources", false, small) { nav.push(Screen.OnlineSources) }
+                }
+                if (s.showFavoritesGroup && !s.favoritesOnly) Tab(t("Favourites"), category == Category.Favorites, small) { choose(Category.Favorites) }
+                if (!kids) {
+                    Tab(t("Recordings"), false, small) { nav.push(Screen.Recordings) }
+                    Tab(t("Multi-view"), false, small) { nav.push(Screen.MultiView) }
+                }
+                if (s.showSports) Tab(t("Sports"), false, small) { nav.push(Screen.Sports) }
+            }
+            Utility(Icons.Rounded.Search, t("Search")) { nav.push(Screen.Search) }
+            if (!kids) Utility(Icons.Rounded.Settings, t("Settings")) { nav.push(Screen.Settings) }
+            if (!narrow) Clock(TextStyle(color = Color.White, fontWeight = FontWeight.Medium, fontSize = if (small) 16.sp else 20.sp))
         }
     }
 }

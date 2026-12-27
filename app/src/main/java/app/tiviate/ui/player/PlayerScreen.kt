@@ -223,7 +223,8 @@ fun PlayerScreen() {
             // and Back from it returns to the channel (Reddit, Vincenz-G).
             if (settings.guideScreen || hasGuide) OptionItem("option_guide", t("TV guide"), null) { vm.close(); showGuide() } else null,
             // Discussion #15 (MagedShahen-0o0): with the guide turned off, Movies & Series was hard to reach on a TV.
-            if (!kidsOn) OptionItem("option_library", "On Demand", null) { vm.close(); nav.push(Screen.Library) } else null,
+            if (!kidsOn) OptionItem("option_series", "TV Series", null) { vm.close(); nav.library(true) } else null,
+            if (!kidsOn) OptionItem("option_library", t("Movies"), null) { vm.close(); nav.library(false) } else null,
             // Reddit (polfrey1, Realistic-Balance310): recordings were only in the guide's side menu, and people didn't find them.
             if (hasRecordings.isNotEmpty() && !kidsOn) OptionItem("option_recordings", t("Recordings"), null) { vm.close(); nav.push(Screen.Recordings) } else null,
             // Phones: a tap opens this menu straight away (GitHub #48), so leaving fullscreen is one of its first cards.
@@ -352,7 +353,7 @@ fun PlayerScreen() {
             RemoteButtons.INFO -> vm.showInfo()
             RemoteButtons.GROUPS -> openPanel(categories = true)
             RemoteButtons.EXIT -> (context as? Activity)?.finish()
-            RemoteButtons.LIBRARY -> if (!kidsProfile) { vm.close(); nav.push(Screen.Library) } // a viewer's email: no key went there
+            RemoteButtons.LIBRARY -> if (!kidsProfile) { vm.close(); nav.library(false) } // a viewer's email: no key went there
             RemoteButtons.SPORTS -> if (!kidsProfile) { vm.close(); nav.push(Screen.Sports) }
             RemoteButtons.CHANNEL_UP -> vm.zap(forward = true)
             RemoteButtons.CHANNEL_DOWN -> vm.zap(forward = false)

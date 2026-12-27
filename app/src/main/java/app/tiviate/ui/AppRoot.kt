@@ -67,7 +67,7 @@ fun AppRoot() {
     LaunchedEffect(portrait) { if (portrait) app.tiviate.ui.phone.Rotation.markUpright(context) }
     // Fullscreen video on a phone or tablet (the Live screen held sideways): no system bars.
     val immersive = formFactor != FormFactor.TV &&
-        ((formFactor == FormFactor.TABLET && !portrait && nav.current in setOf(Screen.Home, Screen.Guide, Screen.Welcome, Screen.OnlineSources)) ||
+        ((formFactor == FormFactor.TABLET && !portrait && (nav.current is Screen.Library || nav.current in setOf(Screen.Home, Screen.Guide, Screen.Welcome, Screen.OnlineSources))) ||
             (nav.current == Screen.Player && !(phoneLayout && portrait)) || nav.current is Screen.VodPlayer || nav.current == Screen.MultiView)
     // "Show the status bar when the phone is upright" off (GitHub #73, Sofiane by email): hidden on every screen, kept hidden
     // after fullscreen video too (showing all bars on the way back brought it back).
@@ -237,6 +237,8 @@ fun AppRoot() {
                     // "Keep the channel playing in Settings" holds for its own screens too (Remote buttons, Option cards…; Reddit).
                     playInSettings && screen.isPartOfSettings() -> Unit
                     opaque -> graph.player.pauseForScreen()
+                    // Entering the grid from Home must not resurrect a stream stopped on an earlier screen.
+                    screen == Screen.Guide && nav.previous != Screen.Player -> graph.player.clearScreenResume()
                     else -> graph.player.resumeAfterScreen()
                 }
             }
@@ -359,7 +361,7 @@ fun AppRoot() {
             val topBack = formFactor == FormFactor.TABLET &&
                 nav.current !in setOf(Screen.Home, Screen.OnlineSources, Screen.NetworkDiagnostics, Screen.Player, Screen.Loading) &&
                 (nav.current != Screen.Welcome || nav.canGoBack) && (nav.current != Screen.Guide || portrait) &&
-                nav.current !is Screen.VodPlayer
+                nav.current !is Screen.VodPlayer && nav.current !is Screen.Library
             if (topBack) app.tiviate.ui.glass.TabletBack(Modifier.padding(start = 15.dp, top = 5.dp))
             Box(Modifier.fillMaxSize().padding(top = if (topBack) 57.dp else 0.dp)) {
             when (val screen = nav.current) {
@@ -385,7 +387,7 @@ fun AppRoot() {
                 Screen.LeagueOrder -> app.tiviate.ui.organise.LeagueOrderScreen()
                 Screen.RemoteButtonSettings -> app.tiviate.ui.organise.RemoteButtonsScreen()
                 Screen.Settings -> SettingsScreen(playInSettings)
-                Screen.Library -> Kept(screen) { app.tiviate.ui.library.LibraryScreen() }
+                is Screen.Library -> Kept(screen) { app.tiviate.ui.library.LibraryScreen(screen.series) }
                 is Screen.Person -> app.tiviate.ui.library.PersonScreen(screen.playlistId, screen.personId)
                 is Screen.LibraryAll -> Kept(screen) { app.tiviate.ui.library.LibraryAllScreen(screen.series, screen.category, screen.all, screen.newest) }
                 is Screen.MovieDetails -> app.tiviate.ui.library.MovieDetailsScreen(screen.playlistId, screen.streamId)

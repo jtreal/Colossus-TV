@@ -59,7 +59,8 @@ internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> 
                         horizontalArrangement=Arrangement.spacedBy(18.dp),
                         verticalArrangement=Arrangement.spacedBy(14.dp)) {
                         Box(Modifier.align(Alignment.CenterVertically)) { Wordmark(compact) }
-                        Pill("On Demand", Icons.Rounded.Movie, small=true,modifier=Modifier.heightIn(min=48.dp).testTag("on_demand")) { nav.push(Screen.Library) }
+                        Pill("TV Series", Icons.Rounded.Tv, small=true,modifier=Modifier.heightIn(min=48.dp).testTag("tv_series")) { nav.library(true) }
+                        Pill("Movies", Icons.Rounded.Movie, small=true,modifier=Modifier.heightIn(min=48.dp).testTag("movies")) { nav.library(false) }
                         Pill("Online Sources", Icons.Rounded.Public, small=true,modifier=Modifier.heightIn(min=48.dp).testTag("online_sources")) { nav.push(Screen.OnlineSources) }
                         if (width >= 960.dp) Box(Modifier.weight(1f).align(Alignment.CenterVertically),contentAlignment=Alignment.CenterEnd) {
                             Clock(TextStyle(fontSize=if(compact) 17.sp else 20.sp,fontWeight=FontWeight.Medium,color=Color.White))
@@ -106,15 +107,15 @@ internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> 
     }
 }
 
-/** On Demand before an IPTV subscription has been added. */
+/** Movies and series before an IPTV subscription has been added. */
 @Composable
-internal fun SubscriptionSetup() {
+internal fun SubscriptionSetup(series: Boolean) {
     val nav = LocalNavigator.current
     val tablet = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET
     Column(Modifier.fillMaxSize().background(GlassBackdrop).verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!tablet) TabletBack { nav.back() }
-        Copy("On Demand",30)
+        Copy(if (series) "TV Series" else "Movies",30)
         Copy("Connect your IPTV subscription for Live TV, movies and TV series. Your provider determines which titles are available.",18,
             Modifier.widthIn(max = 660.dp),colour = Mist,lines = 5)
         val first = FocusRequester()

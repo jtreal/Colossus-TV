@@ -61,8 +61,13 @@ internal class ProviderSession(private val context: Context, private val http: O
                     else -> src.getPopularAnime(page)
                 }
                 result.animes.filter { it.title.isNotBlank() && it.url.isNotBlank() }.distinctBy { it.url }.map {
-                    val poster = it.thumbnail_url.orEmpty()
-                    Title(it.title, "show", it.url, source.name, poster.toHttpUrlOrNull()?.toString().orEmpty())
+                    val poster = it.thumbnail_url.orEmpty().trim()
+                    val cover = poster.takeIf { url -> url.isNotBlank() }?.let { url ->
+                        source.address.toHttpUrlOrNull()?.resolve(url)?.takeIf { parsed ->
+                            parsed.username.isEmpty() && parsed.password.isEmpty()
+                        }?.toString()
+                    }
+                    Title(it.title, "show", it.url, source.name, cover.orEmpty())
                 } + if (result.hasNextPage && result.animes.isNotEmpty()) listOf(
                     Title("Next page", "more", (page + 1).toString(), source.name)
                 ) else emptyList()

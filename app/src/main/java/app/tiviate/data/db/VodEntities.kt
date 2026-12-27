@@ -232,7 +232,7 @@ interface VodDao {
     )
     fun markedSeries(playlistId: Long, kind: Int): Flow<List<SeriesEntity>>
     /** Series for the top of the Series tab: with a picture, most recently updated first. */
-    @Query("SELECT * FROM series WHERE playlistId = :playlistId AND backdrop IS NOT NULL AND NOT $SERIES_GROUP_HIDDEN AND NOT $SERIES_ADULT ORDER BY IFNULL(lastModified, 0) DESC, sortIndex LIMIT :limit")
+    @Query("SELECT * FROM series WHERE playlistId = :playlistId AND (backdrop IS NOT NULL OR cover IS NOT NULL) AND NOT $SERIES_GROUP_HIDDEN AND NOT $SERIES_ADULT ORDER BY backdrop IS NULL, IFNULL(lastModified, 0) DESC, sortIndex LIMIT :limit")
     fun heroSeries(playlistId: Long, limit: Int): Flow<List<SeriesEntity>>
 
     @Query("SELECT * FROM movie WHERE playlistId = :playlistId AND name LIKE '%' || :name || '%' AND NOT $MOVIE_GROUP_HIDDEN AND NOT $MOVIE_ADULT LIMIT 20")

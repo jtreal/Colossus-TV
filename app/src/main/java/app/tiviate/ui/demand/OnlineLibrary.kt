@@ -49,14 +49,14 @@ internal data class ViewingOptions(
     val lowMemory:Boolean, val audio:String="en", val subtitles:String="en",
     val autoNext:Boolean=true, val failover:Boolean=true, val sync:Boolean=false,
     val wifi:Boolean=true, val limitGb:Int=8, val deleteWatched:Boolean=false,
-    val quality:Int=0, val diagnostics:Boolean=false
+    val quality:Int=0, val diagnostics:Boolean=false, val discovery:Boolean=true
 ) {
     fun save(ctx:Context) {
         ctx.getSharedPreferences("online-options",0).edit().putBoolean("low",lowMemory)
             .putString("audio",audio).putString("text",subtitles).putBoolean("next",autoNext)
             .putBoolean("fallback",failover).putBoolean("sync",sync).putBoolean("wifi",wifi)
             .putInt("gb",limitGb).putBoolean("remove",deleteWatched).putInt("quality",quality)
-            .putBoolean("diagnostics",diagnostics).apply()
+            .putBoolean("diagnostics",diagnostics).putBoolean("discovery",discovery).apply()
     }
     companion object {
         fun load(ctx:Context):ViewingOptions {
@@ -65,7 +65,7 @@ internal data class ViewingOptions(
                 ViewingOptions(getBoolean("low",am.isLowRamDevice || am.memoryClass<=128),
                     getString("audio","en")!!,getString("text","en")!!,getBoolean("next",true),
                     getBoolean("fallback",true),getBoolean("sync",false),getBoolean("wifi",true),
-                    getInt("gb",8),getBoolean("remove",false),getInt("quality",0),getBoolean("diagnostics",false))
+                    getInt("gb",8),getBoolean("remove",false),getInt("quality",0),getBoolean("diagnostics",false),getBoolean("discovery",true))
             }
         }
     }
