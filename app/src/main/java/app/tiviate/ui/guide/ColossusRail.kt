@@ -41,7 +41,14 @@ internal fun ColossusRail(
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
         ColossusMark(Modifier.size(40.dp))
         Spacer(Modifier.height(9.dp))
-        app.tiviate.ui.glass.TabletBack(Modifier.focusProperties { canFocus = false })
+        // A full-screen channel may itself have opened this guide. Do not send a touch user
+        // straight back to the same stream when they are trying to leave playback.
+        app.tiviate.ui.glass.TabletBack(Modifier.focusProperties { canFocus = false }.testTag("guide_exit")) {
+            if (nav.current == Screen.Guide) {
+                if (nav.previous == Screen.Player || !nav.canGoBack) nav.replaceAll(Screen.Home)
+                else nav.back()
+            }
+        }
         RailKey(Icons.Rounded.Home, "Home", false) { nav.replaceAll(Screen.Home) }
         RailKey(Icons.Rounded.Menu, t("Menu"), false, onMenu)
         RailKey(Icons.Rounded.Search, t("Search"), false) { nav.push(Screen.Search) }

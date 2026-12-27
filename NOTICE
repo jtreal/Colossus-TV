@@ -1,7 +1,8 @@
-Colossus TV 1.4.0
-Modified on 26 December 2026 from https://github.com/Amitk2108/tiviate/tree/v0.9.28
+Colossus TV 1.4.2
+Modified through 27 December 2026 from https://github.com/Amitk2108/tiviate/tree/v0.9.28
 Changes include the app identity, artwork, responsive layouts, TV remote navigation, touch guide, service
 configuration, universal Android build, updater, IPTV library, Online Sources and proxy settings, offline viewing, playback history, search, notifications, documentation and local sample feed.
+Version 1.4.2 adds network diagnostics, track selection, remote focus restoration and playback navigation fixes.
 The harbour and genre artwork for this edition was generated for Colossus TV using OpenAI image generation.
 Distributed under GNU GPL version 3. The original notice follows.
 

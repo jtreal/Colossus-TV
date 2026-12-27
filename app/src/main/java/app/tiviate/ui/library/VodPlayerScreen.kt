@@ -294,12 +294,20 @@ fun VodPlayerScreen(item: VodPlay) {
         when {
             playback.issue != null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(t(playback.issue!!.title), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+                playback.issueDetail?.let { detail ->
+                    Text(detail, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
+                        modifier = Modifier.testTag("vod_error_detail"))
+                }
                 ActionButton(t("Try again"), { engine.retryNow() }, tag = "vod_retry")
             }
             playback.isBuffering && !playback.isPaused -> Box(Modifier.align(Alignment.Center)) { Spinner(48.dp) }
         }
         if ((controls || playback.issue != null || picker != null) && app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET)
-            app.tiviate.ui.glass.TabletBack(Modifier.align(Alignment.TopStart).padding(18.dp))
+            app.tiviate.ui.glass.TabletBack(Modifier.align(Alignment.TopStart).padding(18.dp).testTag("vod_exit")) {
+                if (nav.current == Screen.VodPlayer(item)) {
+                    if (picker != null) picker = null else nav.back()
+                }
+            }
         if (controls && picker != "subtitle_sync") {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Tokens.Scrim).padding(horizontal = Tokens.SafeMargin, vertical = 16.dp),

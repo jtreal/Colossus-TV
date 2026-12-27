@@ -120,7 +120,8 @@ internal class WatchStore(ctx:Context, profile:Long) {
 
 internal data class Listing(val source:Source,val parent:Title?,val term:String="",val page:Int=1,val latest:Boolean=false,val dub:Boolean=false)
 
-/** Small per-visit cache. Expiring playback links are never cached here. */
+/** Listings last three minutes. Keep only the last few successful player choices for
+ * quick Back navigation, in memory for at most 45 seconds. Refresh always bypasses them. */
 internal class Visit(val api:Sources,private val low:Boolean) {
     private data class Page(val at:Long,val rows:List<Title>)
     private val pages=LinkedHashMap<Listing,Page>(12,0.75f,true)
@@ -134,16 +135,21 @@ internal class Visit(val api:Sources,private val low:Boolean) {
     }
     fun clear(){ pages.clear(); grids.clear() }
     suspend fun list(k:Listing,refresh:Boolean=false):List<Title> {
-        val cacheable=k.parent?.kind !in listOf("episode","server","streams")
-        if(cacheable && !refresh) pages[k]?.let { if(SystemClock.elapsedRealtime()-it.at<180000) return it.rows }
+        val short = k.parent?.kind in listOf("episode", "server")
+        val cacheable = k.parent?.kind != "streams" && (!short || k.source.kind == "builtin")
+        if (refresh) pages.remove(k)
+        if (cacheable) pages[k]?.let {
+            if (SystemClock.elapsedRealtime() - it.at < (if (short) 45_000L else 180_000L)) return it.rows
+            pages.remove(k)
+        }
         val rows=try {
             withTimeoutOrNull(45000) { api.browse(k.source,k.parent,k.term,k.page,k.latest,k.dub) }
                 ?: throw Problem("Timed out. Try another server or check your connection.")
         } catch(ex:CancellationException){throw ex}
-        catch(ex:Exception){health[k.source.id]="Unavailable";throw ex}
+        catch(ex:Exception){health[k.source.id]=if(short) "Player unavailable" else "Unavailable";throw ex}
         currentCoroutineContext().ensureActive()
         health[k.source.id]=if(rows.isEmpty()) "No results" else "Responding"
-        if(cacheable && rows.size<=if(low) 600 else 2400) {
+        if(cacheable && rows.isNotEmpty() && rows.size<=if(low) 600 else 2400) {
             pages[k]=Page(SystemClock.elapsedRealtime(),rows)
             if(pages.size>count) pages.remove(pages.keys.first())
         }

@@ -21,6 +21,22 @@ class RetryPolicyTest {
 class PlaybackIssueTest {
 
     @Test
+    fun nonstandardRefusalIsNotAFormatOrNetworkError() {
+        val issue = PlaybackIssue.classify(456, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        assertEquals(PlaybackIssue.STREAM_REFUSED, issue)
+        assertFalse(StreamFallback.worthTrying(issue, false))
+        assertFalse(StreamFallback.nextFormWorthTrying(issue))
+        assertNull(issue.retry.nextDelay(0))
+    }
+
+    @Test
+    fun failureLabelsNeverEchoTheReply() {
+        assertNull(refusalReason("https://example.invalid/test/secret"))
+        assertEquals("Connection limit", refusalReason("Too many connections for subscriber 123"))
+        assertEquals("Client identification", refusalReason("Blocked user-agent example"))
+    }
+
+    @Test
     fun classifiesHttpStatuses() {
         assertEquals(PlaybackIssue.ACCOUNT_BUSY, PlaybackIssue.classify(httpStatus = 458, errorCode = 0))
         assertEquals(PlaybackIssue.ACCOUNT_BUSY, PlaybackIssue.classify(httpStatus = 407, errorCode = 0))
@@ -268,6 +284,14 @@ class ReconnectorTest {
         assertNull(gaveUp)
         r.onIssue(PlaybackIssue.CHANNEL_UNAVAILABLE, null, played = true)
         assertEquals(PlaybackIssue.CHANNEL_UNAVAILABLE, gaveUp)
+    }
+
+    @Test
+    fun refusalDoesNotStartMoreRequests() {
+        r.onStarted()
+        r.onIssue(PlaybackIssue.STREAM_REFUSED, "HTTP 456")
+        assertEquals(PlaybackIssue.STREAM_REFUSED, gaveUp)
+        assertTrue(scheduled.isEmpty())
     }
 
     @Test

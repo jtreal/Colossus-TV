@@ -12,6 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -28,7 +31,8 @@ import java.util.UUID
 
 internal data class PlayRequest(
     val owner:Source,val item:Title,val ref:Title=item,val series:List<Title> = emptyList(),
-    val server:Title?=null,val alternatives:List<Title> = emptyList(),val offline:OfflineItem?=null
+    val server:Title?=null,val alternatives:List<Title> = emptyList(),val offline:OfflineItem?=null,
+    val resumeMs:Long?=null, val playOnOpen:Boolean=true, val subtitleChoice:String?=null
 )
 internal fun nextOf(ref:Title,series:List<Title>):Title? {
     if(ref.kind!="episode" && !(ref.order>0 && ref.kind=="play")) return null
@@ -45,6 +49,10 @@ internal fun nextOf(ref:Title,series:List<Title>):Title? {
 internal suspend fun Sources.resolveEpisode(s:Source,episode:Title,series:List<Title>,fallback:Boolean,dub:Boolean):PlayRequest {
     if(episode.kind=="play") return PlayRequest(s,episode,series=series)
     val hosts=browse(s,episode,dub=dub)
+    if (s.id == "asiaflix" && hosts.firstOrNull()?.kind == "server") {
+        val match = chooseServer(hosts.first(), hosts, fallback, true) { browse(s, it, dub = dub) }
+        return PlayRequest(s, match.videos.first(), episode, series, match.host, hosts)
+    }
     for(h in hosts.take(if(fallback) 6 else 1)) {
         if(h.kind=="play" || h.kind=="embed") return PlayRequest(s,h,episode,series,null,hosts)
         val file=try { browse(s,h,dub=dub).firstOrNull() }
@@ -93,6 +101,8 @@ internal fun OnlinePlayer(
     var server by remember {mutableStateOf(request.server)}
     var via by remember {mutableStateOf(false)}
     val api=remember(via,original) {if(via) Sources(ctx.applicationContext,original.parent,original.proxy.copy(mode=RouteMode.MANUAL)) else original}
+    var showTracks by remember { mutableStateOf(false) }
+    val subLanguage = request.subtitleChoice ?: options.subtitles
     var controls by remember {mutableStateOf(true)}
     var details by remember {mutableStateOf(options.diagnostics)}
     var stats by remember {mutableStateOf("")}
@@ -104,7 +114,7 @@ internal fun OnlinePlayer(
     var marker by remember {mutableStateOf<Marker?>(null)}
     var markers by remember {mutableStateOf(emptyList<Marker>())}
     var ready by remember {mutableStateOf(!sync)}
-    var startAt by remember {mutableLongStateOf(if(previous?.done==true) 0 else previous?.pos ?: if(anchor.watched) 0 else anchor.position)}
+    var startAt by remember {mutableLongStateOf(request.resumeMs ?: if(previous?.done==true) 0 else previous?.pos ?: if(anchor.watched) 0 else anchor.position)}
     val tried=remember {mutableSetOf<String>()}
     val reports=remember {kotlinx.coroutines.channels.Channel<Triple<String,Long,Boolean>>(16)}
     val ctxApp=ctx.applicationContext
@@ -145,8 +155,8 @@ internal fun OnlinePlayer(
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(factory)).build().apply {
             trackSelectionParameters=trackSelectionParameters.buildUpon()
                 .setPreferredAudioLanguage(options.audio.takeIf{it!="auto"})
-                .setPreferredTextLanguage(options.subtitles.takeIf{it!="off"})
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,options.subtitles=="off")
+                .setPreferredTextLanguage(subLanguage.takeIf{it!="off"})
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,subLanguage=="off")
                 .apply { if(options.quality>0) setMaxVideoSize(Int.MAX_VALUE,options.quality) }.build()
             val sub=local?.file(ctx,"vtt")?.takeIf{it.exists()}
             val media=if(sub==null) selected.asMediaItem() else selected.asMediaItem().buildUpon()
@@ -212,7 +222,7 @@ internal fun OnlinePlayer(
         }
         player.addListener(listener)
         player.prepare()
-        player.playWhenReady=true
+        player.playWhenReady=request.playOnOpen
         onDispose {
             record()
             if(reported) reports.trySend(Triple("/Stopped",player.currentPosition,true))
@@ -267,19 +277,44 @@ internal fun OnlinePlayer(
             status="No more working servers for this episode"
         } finally {busy=false}
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val narrow = LocalConfiguration.current.screenWidthDp < 560
+    if (showTracks) {
+        val edition = anchor.type.takeIf { source.id == "kaa" && it in listOf("Japanese", "English") }
+        val alternate = if (local == null && edition != null && anchor.kind == "episode")
+            (if (edition == "English") "Japanese" else "English") else null
+        OnlineTrackPicker(player, edition, alternate, switch = {
+            val other = api.alternateEdition(request, options.failover)
+            currentCoroutineContext().ensureActive()
+            val subtitles = if (C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes) "off"
+                else player.currentTracks.choices(C.TRACK_TYPE_TEXT).firstOrNull { it.selected }?.let {
+                    it.group.getTrackFormat(it.index).language
+                } ?: subLanguage
+            onReplace(other.copy(resumeMs = player.currentPosition.coerceAtLeast(0),
+                playOnOpen = player.playWhenReady, subtitleChoice = subtitles))
+        }, dismiss = { showTracks = false })
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        if (key.keyCode == android.view.KeyEvent.KEYCODE_CAPTIONS) {
+            if (key.action == android.view.KeyEvent.ACTION_UP) showTracks = true
+            true
+        } else false
+    }) {
         AndroidView(factory={ c-> PlayerView(c).apply {
             keepScreenOn=true
-            setShowSubtitleButton(true)
+            setShowSubtitleButton(false)
             setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controls=it==View.VISIBLE })
         } },update={it.player=player},modifier=Modifier.fillMaxSize())
         if(controls || issue!=null || busy || stopped) Column(Modifier.fillMaxWidth().background(Color.Black.copy(.8f)).padding(12.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 TabletBack(action=leave)
-                Copy(anchor.display.ifBlank { anchor.name },18,Modifier.weight(1f))
-                Pill("Info",Icons.Rounded.Info,details,true){details=!details}
+                if (!narrow) Copy(anchor.display.ifBlank { anchor.name },18,Modifier.weight(1f),lines=2)
+                else Spacer(Modifier.weight(1f))
+                Pill("Tracks",Icons.Rounded.Translate,small=true,modifier=Modifier.testTag("online_tracks")) { showTracks=true }
+                if (!narrow) Pill("Info",Icons.Rounded.Info,details,true){details=!details}
                 if(next!=null) Pill("Next",Icons.Rounded.SkipNext,small=true){advance()}
             }
+            if(narrow) Copy(anchor.display.ifBlank { anchor.name },15,lines=1)
             if(status.isNotEmpty()) Copy(status,15,colour=Mist,lines=2)
         }
         if(details) Copy(stats,15,Modifier.align(Alignment.TopStart).padding(top=if(controls) 100.dp else 12.dp).background(Color.Black.copy(.7f)).padding(10.dp),lines=2)

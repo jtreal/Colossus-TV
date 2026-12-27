@@ -677,8 +677,13 @@ class Media3Engine(
         frozenPicture.reset()
         outOfOrder.reset()
         // A player-side client: same pool as the app's, plus the catch-up end tag (see SealCatchupInterceptor).
-        val network = OkHttpDataSource.Factory(http.newBuilder().addInterceptor(SealCatchupInterceptor()).addInterceptor(ManifestTokenInterceptor()).build())
-            .setUserAgent(r.userAgent)
+        val network = OkHttpDataSource.Factory(http.newBuilder()
+            .addInterceptor(SealCatchupInterceptor()).addInterceptor(ManifestTokenInterceptor()).build())
+            // A single application product token for the default. Keep explicit playlist and
+            // provider-specific User-Agent values intact.
+            .setUserAgent(if (r.userAgent == app.tiviate.data.sync.HttpClients.defaultUserAgent)
+                "ColossusTV/${app.tiviate.BuildConfig.VERSION_NAME} (Android ${android.os.Build.VERSION.RELEASE})"
+            else r.userAgent)
             .setDefaultRequestProperties(r.headers)
         // Links go over the network; recordings (file://) and picked files (content://) are read locally, recordings on the
         // network folder (smb://) from there.
@@ -718,6 +723,7 @@ class Media3Engine(
         val syncSubtitleClock = settings.syncDvbSubtitles
         val extractors = FlvFixingExtractors(if (syncSubtitleClock) GUARDED_EXTRACTORS else EXTRACTORS)
         val factory = DefaultMediaSourceFactory(if (live) androidx.media3.datasource.DataSource.Factory { LengthUnknown(dataSource.createDataSource()) } else dataSource, extractors)
+            .setLoadErrorHandlingPolicy(StreamLoadPolicy)
         r.drm?.let { spec -> val manager = DrmSupport.sessionManager(spec, network); factory.setDrmSessionManagerProvider { manager } }
         // A kind of link this build has no player part for (rtsp://, Smooth Streaming): the error card, not a crash (report #132).
         val isHls = item.localConfiguration?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8
@@ -727,15 +733,16 @@ class Media3Engine(
         val rawSource = try {
             if (allAudioPath) {
                 androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory({ HlsAsTsDataSource(dataSource.createDataSource()) }, extractors)
+                    .setLoadErrorHandlingPolicy(StreamLoadPolicy)
                     .createMediaSource(item.buildUpon().setMimeType(MimeTypes.VIDEO_MP2T).build())
             } else if (hlsReadStream == r.url && r.drm == null && isHls) {
                 // Second try without trusting the playlist's CODECS; the subtitle clock guard when the setting is on.
-                androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSource).setAllowChunklessPreparation(false)
+                androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSource).setLoadErrorHandlingPolicy(StreamLoadPolicy).setAllowChunklessPreparation(false)
                     .setExtractorFactory(if (syncSubtitleClock) SubtitleClockHlsExtractorFactory(ignorePlaylistCodecs = true) else HlsIgnoringPlaylistCodecs)
                     .createMediaSource(item)
             } else if (syncSubtitleClock && isHls && r.drm == null) {
                 // HLS segments get the subtitle clock guard (see SubtitleClock.kt); DRM keeps the default path.
-                androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSource)
+                androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSource).setLoadErrorHandlingPolicy(StreamLoadPolicy)
                     .setExtractorFactory(SubtitleClockHlsExtractorFactory()).createMediaSource(item)
             } else factory.createMediaSource(item)
         } catch (e: IllegalStateException) {
@@ -870,6 +877,11 @@ class Media3Engine(
         // A portal's link refused before it played (report 305: create_link's answered 404 every time): the channel's own
         // link, or back to create_link's, once each.
         val refused = httpStatus(error)
+        if (refused == 456) {
+            val detail = refusalDetail(error)
+            reconnector.onIssue(PlaybackIssue.STREAM_REFUSED, detail, played = r.played)
+            return
+        }
         if (!r.played && refused != null && refused in 400..599 && r.url.startsWith(app.tiviate.data.stalker.StalkerLinks.SCHEME + "://") &&
             app.tiviate.data.stalker.StalkerLinks.failed(r.url)
         ) {

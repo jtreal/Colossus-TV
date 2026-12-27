@@ -1,12 +1,16 @@
 # Colossus TV privacy
 
-Updated 26 December 2026 for Colossus TV 1.4.0.
+Updated 27 December 2026 for Colossus TV 1.4.2.
 
 ## Playlists and viewing
 
 The app stores your playlists, provider settings, preferences, favourites, viewing history and guide data on the device. Your provider receives requests for listings, artwork, streams and authentication. It can see your IP address and which items you request. A playlist can point to other hosts. Background refresh and scheduled recordings can contact those hosts when the app is closed. Some providers use unencrypted HTTP. Prefer HTTPS where available.
 
 Choosing **Watch demo** adds Blender Foundation film links and artwork served by Mux, Blender and the Internet Archive. Those services receive requests directly from the device. Remove the demo playlist to stop its updates.
+
+## Network diagnostics
+
+Choosing **Run checks** tests the active playlist. The app resolves the server address and can send an account request, retrieve episode details and request short samples of live TV, a movie and an episode. These requests go to the configured provider and its media hosts. They may briefly use a subscription connection. The screen shows status codes, response types and timings. It hides addresses, usernames and passwords. The checks do not save video or send a diagnostic report to the developer.
 
 ## Backups and sharing
 

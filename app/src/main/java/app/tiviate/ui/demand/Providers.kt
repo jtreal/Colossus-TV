@@ -51,7 +51,12 @@ internal class ProviderSession(private val context: Context, private val http: O
         return when (parent?.kind) {
             null -> {
                 val result = when {
-                    term.isNotBlank() -> src.getSearchAnime(page, term.trim(), src.getFilterList())
+                    term.isNotBlank() -> {
+                        val text = term.trim()
+                        val alt = if (source.id == "kaa") alternateQuery(text) else null
+                        val result = src.getSearchAnime(page, alt ?: text, src.getFilterList())
+                        if (alt != null && result.animes.isEmpty()) src.getSearchAnime(page, text, src.getFilterList()) else result
+                    }
                     latest && src.supportsLatest -> src.getLatestUpdates(page)
                     else -> src.getPopularAnime(page)
                 }
@@ -83,7 +88,10 @@ internal class ProviderSession(private val context: Context, private val http: O
                     else listOf(Title(host.hosterName.ifBlank { "Play episode" },"server",host.hosterUrl,
                         parent.name,parent.image,host.internalData))
                 }
-                    .ifEmpty { throw Problem("No supported player was returned for this episode. Try another episode or provider.") }
+                    .ifEmpty {
+                        val audio = if (source.id == "kaa" && parent.type.isNotBlank()) " in ${parent.type}" else ""
+                        throw Problem("${source.name} listed no playable servers for this episode$audio.")
+                    }
             }
             "server" -> {
                 val host = Hoster(parent.link,parent.name,internalData = parent.type)

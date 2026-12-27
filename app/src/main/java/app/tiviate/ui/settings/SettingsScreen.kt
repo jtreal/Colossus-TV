@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,6 +121,7 @@ import app.tiviate.ui.player.backgroundWithHole
 import kotlinx.coroutines.flow.map
 import androidx.tv.material3.Text
 import app.tiviate.BuildConfig
+import app.tiviate.data.update.UpdateChecker
 import app.tiviate.core.xtream.XtreamAccount
 import app.tiviate.core.xtream.XtreamUrls
 import app.tiviate.data.AppSettings
@@ -1684,6 +1686,8 @@ private fun PlaylistsSection() {
     }
 
     SectionColumn {
+        NavRow("Network diagnostics", { nav.push(Screen.NetworkDiagnostics) },
+            tag = "playlist_network_checks", icon = Icons.Rounded.NetworkCheck)
         // Your playlists first: most come here to manage them; the options follow, grouped.
         // The same player model the Live screen uses: switching here plays the new playlist there.
         val player: app.tiviate.ui.player.PlayerViewModel = androidx.lifecycle.viewmodel.compose.viewModel(factory = app.tiviate.ui.player.PlayerViewModel.factory(graph))
@@ -2636,7 +2640,7 @@ private fun AboutSection() {
             // Not in the Play build: naming another app there invites a trademark flag, and the lines above already say it.
             if (!BuildConfig.PLAY) LegalText(t("Tiviate is an independent project. It is not affiliated with TiviMate or any IPTV provider, and contains none of their code, images or text."))
             LegalText(t("No accounts, no ads and no tracking: your logins stay on this device."))
-            LegalText("Colossus TV is a modified version of Tiviate, originally by Amit Kumar and the Tiviate contributors. Upstream project: github.com/Amitk2108/tiviate")
+            LegalText("Colossus TV is a modified version of Tiviate, originally by Amit Kumar and the Tiviate contributors.")
             Text(t("Licence: GNU GPL v3.0"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.Medium))
             LegalText(
                 t("Open-source components: AndroidX Media3 (ExoPlayer), Jetpack Compose & Compose for TV, Room, WorkManager, ") +
@@ -2666,7 +2670,7 @@ private fun Modifier.reachableByRemote(): Modifier {
 @Composable
 private fun LegalText(text: String) = Text(text, style = TextStyle(color = Tokens.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp))
 
-/** About's header (design A): the app with its version and what it is, then who made it. */
+/** Show the installed build and the project that publishes its updates. */
 @Composable
 private fun AboutHero() {
     Column(Modifier.fillMaxWidth().background(Tokens.Surface, AboutPanel).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -2685,27 +2689,14 @@ private fun AboutHero() {
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Background))
-        // Who made it.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(48.dp).background(Tokens.BrandGradient, CircleShape), contentAlignment = Alignment.Center) {
-                Text("AK", style = TextStyle(color = Tokens.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Based on Tiviate by $AUTHOR_NAME and contributors", style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize, fontWeight = FontWeight.SemiBold))
-                Text("github.com/$AUTHOR_GITHUB", style = TextStyle(color = Tokens.Cyan, fontSize = 14.sp, fontWeight = FontWeight.Medium))
-                // Google Play builds update only through Play.
-                Text(
-                    tf("Source code: %s", PROJECT_URL),
-                    style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize),
-                )
-            }
-        }
+        Text(
+            tf("Source code: %s", PROJECT_URL),
+            style = TextStyle(color = Tokens.Cyan, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+        )
     }
 }
 
-const val AUTHOR_NAME = "Amit Kumar"
-const val AUTHOR_GITHUB = "Amitk2108"
-const val PROJECT_URL = "github.com/jtreal/Colossus-TV"
+private const val PROJECT_URL = "github.com/${UpdateChecker.REPOSITORY}"
 
 /** Google Play wants the privacy policy reachable in the app: a QR code on TVs (Fire TV has no browser), a button on phones. */
 @Composable
@@ -2728,7 +2719,7 @@ private fun PrivacyRow() {
     }
 }
 
-const val PRIVACY_URL = "https://github.com/jtreal/Colossus-TV/blob/main/PRIVACY.md"
+const val PRIVACY_URL = "https://$PROJECT_URL/blob/main/PRIVACY.md"
 
 
 @Composable
@@ -2752,18 +2743,18 @@ private fun UpdateRows() {
             checking = true
             result = null
             scope.launch {
-                val latest = app.tiviate.data.update.UpdateChecker.latest(graph.http)
+                val latest = UpdateChecker.latest(graph.http)
                 checking = false
                 result = when {
                     latest == null -> "Could not check Colossus TV releases. Please try again later."
-                    app.tiviate.data.update.UpdateChecker.isNewer(latest.version, BuildConfig.VERSION_NAME) -> {
+                    UpdateChecker.isNewer(latest.version, BuildConfig.VERSION_NAME) -> {
                         app.tiviate.ui.components.UpdatePrompt.release = latest
                         null
                     }
                     else -> "Colossus TV " + BuildConfig.VERSION_NAME + " is up to date"
                 }
             }
-        }, tag = "about_check_updates", caption = result ?: "Latest stable release from jtreal/Colossus-TV on GitHub")
+        }, tag = "about_check_updates", caption = result ?: "Latest stable release from ${UpdateChecker.REPOSITORY} on GitHub")
     ToggleRow(t("Check for updates automatically"), settings.checkUpdates, {
         scope.launch {
             if (settings.checkUpdates) configureAlerts(false)

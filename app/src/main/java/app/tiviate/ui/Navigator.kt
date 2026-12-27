@@ -11,6 +11,7 @@ sealed interface Screen {
     data object Welcome : Screen
     data object Home : Screen
     data object OnlineSources : Screen
+    data object NetworkDiagnostics : Screen
     /** Adds a playlist, or edits the one with [editId]. */
     data class AddPlaylist(val type: PlaylistType, val editId: Long? = null) : Screen {
         // Owned by this back-stack entry. Never serialise credentials or include them in toString().

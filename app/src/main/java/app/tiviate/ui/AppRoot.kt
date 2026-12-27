@@ -357,7 +357,7 @@ fun AppRoot() {
             // Keep tablet navigation reachable when the same screen switches to the portrait layout.
             // Full-screen players and Online Sources handle their own nested Back actions.
             val topBack = formFactor == FormFactor.TABLET &&
-                nav.current !in setOf(Screen.Home, Screen.OnlineSources, Screen.Player, Screen.Loading) &&
+                nav.current !in setOf(Screen.Home, Screen.OnlineSources, Screen.NetworkDiagnostics, Screen.Player, Screen.Loading) &&
                 (nav.current != Screen.Welcome || nav.canGoBack) && (nav.current != Screen.Guide || portrait) &&
                 nav.current !is Screen.VodPlayer
             if (topBack) app.tiviate.ui.glass.TabletBack(Modifier.padding(start = 15.dp, top = 5.dp))
@@ -366,6 +366,7 @@ fun AppRoot() {
                 Screen.Loading -> Unit
                 Screen.Welcome -> WelcomeScreen()
                 Screen.OnlineSources -> app.tiviate.ui.demand.OnlineSources()
+                Screen.NetworkDiagnostics -> app.tiviate.ui.settings.NetworkDiagnostics()
                 Screen.Home -> Kept(screen) { app.tiviate.ui.glass.GlassHome() }
                 is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                 is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)

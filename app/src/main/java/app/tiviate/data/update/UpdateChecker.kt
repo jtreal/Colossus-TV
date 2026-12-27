@@ -28,14 +28,15 @@ data class Release(val version: String, val apkUrl: String, val apkSize: Long, v
  * its APK and hands it to the system installer. Nothing else is sent — just one request to GitHub.
  */
 object UpdateChecker {
-    const val LATEST_URL = "https://api.github.com/repos/jtreal/Colossus-TV/releases/latest"
-    private const val ASSETS = "https://github.com/jtreal/Colossus-TV/releases/download/"
+    const val REPOSITORY = "jtreal/Colossus-TV"
+    const val LATEST_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
+    private const val ASSETS = "https://github.com/$REPOSITORY/releases/download/"
     private fun filename(version: String) = "Colossus-TV-$version-universal.apk"
     private fun downloadUrl(version: String) = "${ASSETS}v$version/${filename(version)}"
     private const val MAX_APK = 200L * 1024 * 1024
     private const val DAY_MS = 24 * 3_600_000L
 
-    const val RELEASES_URL = "https://api.github.com/repos/jtreal/Colossus-TV/releases?per_page=10"
+    const val RELEASES_URL = "https://api.github.com/repos/$REPOSITORY/releases?per_page=10"
 
     /**
      * True when [remote] is newer than [current]. Releases are x.y.z; test builds x.y.z-test.N (GitHub pre-releases), offered

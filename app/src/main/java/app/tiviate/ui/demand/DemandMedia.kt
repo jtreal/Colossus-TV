@@ -26,10 +26,10 @@ internal fun Title.asMediaItem(): MediaItem {
             "m3u8" -> return@mapNotNull null // The adaptive manifest carries its own tracks.
             else -> MimeTypes.TEXT_VTT
         }
-        val english = track.lang.startsWith("en",true)
+        val language = languageCode(track.lang)
         MediaItem.SubtitleConfiguration.Builder(Uri.parse(url.toString())).setMimeType(mime)
-            .setLabel(track.lang).setLanguage(if (english) "en" else track.lang)
-            .setSelectionFlags(if (english) C.SELECTION_FLAG_DEFAULT else 0).build()
+            .setLabel(track.lang).setLanguage(language)
+            .setSelectionFlags(if (language == "en") C.SELECTION_FLAG_DEFAULT else 0).build()
     }
     return MediaItem.Builder().setUri(link).setSubtitleConfigurations(captions).build()
 }

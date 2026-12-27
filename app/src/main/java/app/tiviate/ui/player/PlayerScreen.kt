@@ -820,13 +820,17 @@ fun PlayerScreen() {
         }
         if (formFactor == app.tiviate.ui.FormFactor.TABLET && !inPip &&
             (overlay != Overlay.None || playback.error != null)) {
-            app.tiviate.ui.glass.TabletBack(Modifier.align(Alignment.TopStart).padding(18.dp)) {
-                when {
-                    sheet != null -> sheet = null
-                    overlay is Overlay.Picker -> vm.open(Overlay.Options)
-                    overlay != Overlay.Banner && !inFullscreen -> vm.close()
-                    phoneFullscreen -> leaveFullscreen()
-                    else -> { vm.close(); if (nav.canGoBack) nav.back() else showGuide() }
+            // The touch arrow leaves playback in one tap, even with Options or a failed stream visible.
+            // Remote Back still walks through the panels above.
+            app.tiviate.ui.glass.TabletBack(Modifier.align(Alignment.TopStart).padding(18.dp).testTag("live_exit")) {
+                if (nav.current == Screen.Player) {
+                    sheet = null
+                    vm.close()
+                    when {
+                        phoneFullscreen -> leaveFullscreen()
+                        nav.canGoBack -> nav.back()
+                        else -> nav.replaceAll(Screen.Home)
+                    }
                 }
             }
         }

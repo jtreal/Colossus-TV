@@ -27,7 +27,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 
 @Composable
 internal fun ProviderRow(group: List<Provider>, columns: Int, blocked: Set<String>, health: Map<String,String>,
-                         open: (Source) -> Unit, change: (String) -> Unit) {
+                         open: (Source) -> Unit, change: (String) -> Unit, entry: (String) -> Modifier) {
     Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         group.forEach { item ->
             val enabled = item.id !in blocked
@@ -40,7 +40,7 @@ internal fun ProviderRow(group: List<Provider>, columns: Int, blocked: Set<Strin
                 else -> Color(0xff0566c2)
             }
             FocusSurface(onClick = { if (enabled) open(item.row()) else change(item.id) },
-                modifier = Modifier.weight(1f), container = Pane, scale = 1.025f,
+                modifier = entry(item.id).weight(1f), container = Pane, scale = 1.025f,
                 shape = RoundedCornerShape(16.dp), focusedContainer = Color(0xff2471c2)) {
                 Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(accent,Color.Transparent)))
                     .padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

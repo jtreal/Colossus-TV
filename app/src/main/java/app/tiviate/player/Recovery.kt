@@ -21,6 +21,11 @@ class RetryPolicy(private val delaysMs: List<Long> = listOf(1_000, 2_000, 4_000,
  * schedule: an account busy elsewhere is worth waiting for; a channel that's down at the provider is not.
  */
 enum class PlaybackIssue(val title: String, val body: String, val retry: RetryPolicy, val longRetry: Boolean = false) {
+    STREAM_REFUSED(
+        "Stream request refused",
+        "The server returned HTTP 456 before sending video. Check your account and ask the provider what this code means.",
+        RetryPolicy(emptyList()),
+    ),
     CHANNEL_UNAVAILABLE(
         "This channel isn't available right now",
         "Your provider couldn't start this channel. It is probably down at the provider's end — other channels should still play.",
@@ -63,6 +68,8 @@ enum class PlaybackIssue(val title: String, val body: String, val retry: RetryPo
         fun classify(httpStatus: Int?, errorCode: Int): PlaybackIssue = when {
             errorCode in PlaybackException.ERROR_CODE_DRM_UNSPECIFIED..PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED -> DRM_REFUSED
             httpStatus == 458 || httpStatus == 407 || httpStatus == 429 || httpStatus == 509 -> ACCOUNT_BUSY
+            // 456 is nonstandard. It does not identify an ISP block, a busy line or a bad codec.
+            httpStatus == 456 -> STREAM_REFUSED
             httpStatus == 401 || httpStatus == 403 -> ACCESS_DENIED
             httpStatus != null && httpStatus >= 400 -> CHANNEL_UNAVAILABLE
             errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
@@ -303,5 +310,5 @@ object StreamFallback {
      * An archive's next form (another link for the same programme) can be on another server: a "denied" or an
      * unreachable host from the first says nothing about it (GitHub #31). Only a busy account stays busy.
      */
-    fun nextFormWorthTrying(issue: PlaybackIssue): Boolean = issue != PlaybackIssue.ACCOUNT_BUSY
+    fun nextFormWorthTrying(issue: PlaybackIssue): Boolean = issue != PlaybackIssue.ACCOUNT_BUSY && issue != PlaybackIssue.STREAM_REFUSED
 }
