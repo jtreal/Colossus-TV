@@ -49,14 +49,14 @@ internal data class ViewingOptions(
     val lowMemory:Boolean, val audio:String="en", val subtitles:String="en",
     val autoNext:Boolean=true, val failover:Boolean=true, val sync:Boolean=false,
     val wifi:Boolean=true, val limitGb:Int=8, val deleteWatched:Boolean=false,
-    val quality:Int=0, val diagnostics:Boolean=false, val discovery:Boolean=true
+    val quality:Int=0, val diagnostics:Boolean=false, val discovery:Boolean=true, val providerRows:Boolean=true
 ) {
     fun save(ctx:Context) {
         ctx.getSharedPreferences("online-options",0).edit().putBoolean("low",lowMemory)
             .putString("audio",audio).putString("text",subtitles).putBoolean("next",autoNext)
             .putBoolean("fallback",failover).putBoolean("sync",sync).putBoolean("wifi",wifi)
             .putInt("gb",limitGb).putBoolean("remove",deleteWatched).putInt("quality",quality)
-            .putBoolean("diagnostics",diagnostics).putBoolean("discovery",discovery).apply()
+            .putBoolean("diagnostics",diagnostics).putBoolean("discovery",discovery).putBoolean("providerRows",providerRows).apply()
     }
     companion object {
         fun load(ctx:Context):ViewingOptions {
@@ -65,7 +65,7 @@ internal data class ViewingOptions(
                 ViewingOptions(getBoolean("low",am.isLowRamDevice || am.memoryClass<=128),
                     getString("audio","en")!!,getString("text","en")!!,getBoolean("next",true),
                     getBoolean("fallback",true),getBoolean("sync",false),getBoolean("wifi",true),
-                    getInt("gb",8),getBoolean("remove",false),getInt("quality",0),getBoolean("diagnostics",false),getBoolean("discovery",true))
+                    getInt("gb",8),getBoolean("remove",false),getInt("quality",0),getBoolean("diagnostics",false),getBoolean("discovery",true),getBoolean("providerRows",true))
             }
         }
     }
@@ -133,7 +133,18 @@ internal class Visit(val api:Sources,private val low:Boolean) {
         if(grids.size>count*2) grids.remove(grids.keys.first())
         return state
     }
-    fun clear(){ pages.clear(); grids.clear() }
+    private val features = LinkedHashMap<String, Title>(12, .75f, true)
+    fun clear(){ pages.clear(); grids.clear(); features.clear() }
+    suspend fun feature(source: Source, title: Title, dub: Boolean): Title {
+        val key = title.key + "|" + dub
+        features[key]?.let { return it }
+        delay(450) // Skip detail requests while the remote is moving across a row.
+        val item = api.feature(source, title, dub)
+        currentCoroutineContext().ensureActive()
+        features[key] = item
+        if (features.size > count * 2) features.remove(features.keys.first())
+        return item
+    }
     suspend fun list(k:Listing,refresh:Boolean=false):List<Title> {
         val short = k.parent?.kind in listOf("episode", "server")
         val cacheable = k.parent?.kind != "streams" && (!short || k.source.kind == "builtin")
@@ -165,10 +176,10 @@ internal class Visit(val api:Sources,private val low:Boolean) {
                 permits.withPermit {
                     withTimeoutOrNull(18000) {
                         val wco=s.id=="wcosub" || s.id=="wcodub"
-                        val batch=list(Listing(s,null,if(s.kind in setOf("builtin","jellyfin") && !wco) term else ""))
+                        val batch=list(Listing(s,null,if(s.kind in setOf("builtin","web","jellyfin") && !wco) term else ""))
                         val extra=if(wco) list(Listing(s,null,latest=true)) else emptyList()
                         (batch+extra).asSequence().filter { it.kind!="more" && it.name!="More titles" }
-                            .filter { !wco && s.kind in setOf("builtin","jellyfin") || it.name.contains(term,true) || it.detail.contains(term,true) }
+                            .filter { !wco && s.kind in setOf("builtin","web","jellyfin") || it.name.contains(term,true) || it.detail.contains(term,true) }
                             .distinctBy { it.key }.take(50).toList()
                     } ?: emptyList()
                 }

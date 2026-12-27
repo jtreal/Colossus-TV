@@ -114,6 +114,8 @@ fun OnlineSources() {
     var findRows by remember {mutableStateOf<List<Title>>(emptyList())}
     var findCount by remember {mutableIntStateOf(0)}
     var fromFind by remember {mutableStateOf(false)}
+    var fromShelf by remember { mutableStateOf(false) }
+    var gallery by remember { mutableStateOf(true) }
     var episodes by remember {mutableStateOf<List<Title>>(emptyList())}
     var hosts by remember {mutableStateOf<List<Title>>(emptyList())}
     var resolvedHost by remember {mutableStateOf<Title?>(null)}
@@ -142,11 +144,18 @@ fun OnlineSources() {
     var fromLibrary by remember { mutableStateOf(false) }
     val folders = remember { mutableStateListOf<Title>() }
     val demo = remember { Source("Open films","demo","",id = "open-films") }
-    val sources = remember(data.sources,data.disabled){data.sources + demo + providers.map { it.row().copy(enabled=it.id !in data.disabled) }}
+    val directory = remember(opts.discovery) {
+        (if (opts.discovery) DiscoveryFeed.entries.map { it.provider } else emptyList()) + providers
+    }
+    val sources = remember(data.sources, data.disabled, directory) {
+        data.sources + demo + directory.map { it.row().copy(enabled = it.id !in data.disabled) }
+    }
     val enabled=remember(sources){sources.filter{it.enabled}.associateBy{it.id}}
     val recent=rememberRecent(api,data.sources,ready && mode==Page.SOURCES && playing==null)
-    val discovery = rememberDiscovery(api, ready && opts.discovery && mode == Page.SOURCES && playing == null, opts.lowMemory)
-    var highlighted by remember(api, opts.discovery) { mutableStateOf<Feature?>(null) }
+    val previews = remember(visit, opts.audio, directory, data.disabled, opts.providerRows) {
+        ShelfPreviews(visit, opts.lowMemory, opts.audio == "en")
+    }
+    var highlighted by remember(previews) { mutableStateOf<Title?>(null) }
     val resume=remember(watched,enabled){watched.filter{it.pos>0 && !it.done && it.ref.source in enabled}.take(14).map{it.ref}}
     val bookmarkKeys=remember(data.saved){data.saved.mapTo(hashSetOf()){it.key}}
     LaunchedEffect(findTerm,sources,visit) {
@@ -187,6 +196,8 @@ fun OnlineSources() {
         if (p == Page.SOURCES || p == Page.LIBRARY || p==Page.FIND) {
             selected = null; folders.clear(); fromLibrary = false; search = ""; latest = false; page = 1; dub = opts.audio=="en";fromFind=false;episodes=emptyList();hosts=emptyList()
             sessionProxy = false
+            fromShelf = false
+            gallery = true
         }
         if (p == Page.ADD || p == Page.JELLYFIN) { base = ""; username = "" }
     }
@@ -197,6 +208,7 @@ fun OnlineSources() {
             mode==Page.OPTIONS -> show(optionsFrom)
             mode==Page.BROWSE && fromFind && folders.size<=1 -> show(Page.FIND)
             removing != null -> removing = null
+            mode == Page.BROWSE && fromShelf && folders.size <= 1 -> show(Page.SOURCES)
             mode == Page.BROWSE && folders.isNotEmpty() && !(fromLibrary && folders.size == 1) -> {
                 folders.removeAt(folders.lastIndex); query = if (folders.isEmpty()) search else ""
                 problem = ""
@@ -214,10 +226,15 @@ fun OnlineSources() {
             playing=PlayRequest(s,title,anchor,episodes,resolvedHost,hosts)
             return
         }
-        if (title == null) positions.source = s.id
+        if (title == null) {
+            positions.source = s.id
+            positions.homeCard = null
+            positions.galleryCard = null
+            latest = s.startsLatest
+        }
         if(title==null || title.kind=="show" || title.kind=="folder") {
             hosts=emptyList(); episodes=emptyList(); resolvedHost=null
-            if(title==null && (s.id=="wcosub" || s.id=="wcodub")) latest=true
+
         }
         if(mode==Page.FIND) fromFind=true
         if (title?.kind == "more") { page++; return }
@@ -321,8 +338,10 @@ fun OnlineSources() {
             Page.FIND -> {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     val submit={findTerm=find.trim();Unit}
-                    TvTextField("Search",find,{find=it},Modifier.weight(1f),hint="Films, shows and episodes",clearable=true,pill=true,
-                        keyboardType=KeyboardType.Text,imeAction=androidx.compose.ui.text.input.ImeAction.Search,onSearch=submit)
+                    Box(Modifier.weight(1f)) {
+                        TvTextField("Search",find,{find=it},hint="Films, shows and episodes",clearable=true,pill=true,
+                            keyboardType=KeyboardType.Text,imeAction=androidx.compose.ui.text.input.ImeAction.Search,onSearch=submit)
+                    }
                     Pill("Find",Icons.Rounded.Search,true,true,action=submit)
                 }
                 Copy(when {
@@ -363,39 +382,60 @@ fun OnlineSources() {
                     }
 
                 }
-                val origin = remember { positions.source?.takeIf { it in enabled } }
-                val feeds = if (opts.discovery) DiscoveryFeed.entries.filter { discovery[it]?.isNotEmpty() == true } else emptyList()
-                val feature = if (feeds.isEmpty()) null else highlighted ?: discovery[feeds.first()]?.firstOrNull()
-                fun discover(name: String) {
-                    find = name
-                    findTerm = name
-                    show(Page.FIND)
+                val feeds = directory.mapNotNull { enabled[it.id] }.filter { it.kind == "web" || opts.providerRows }
+                val card = remember { positions.homeCard?.takeIf { saved -> feeds.any { it.id == saved.source } } }
+                val origin = remember { positions.source?.takeIf { it in enabled && card == null } }
+                val feature = highlighted ?: feeds.firstNotNullOfOrNull { previews.rows[it.id]?.firstOrNull() }
+                fun discover(item: Title) {
+                    val owner = enabled[item.source] ?: return
+                    positions.homeCard = item
+                    positions.source = null
+                    highlighted = item
+                    fromShelf = true
+                    open(owner, item)
                 }
                 val firstSource = remember { FocusRequester() }
                 val columns = if (compact) 1 else if (wide) 4 else 3
-                val groups = providers.chunked(columns)
+                val groups = directory.chunked(columns)
                 val providerIndex = groups.indexOfFirst { group -> group.any { it.id == origin } }
                 val offset = 2 + (if (feature != null) 1 else 0) + feeds.size + (if (resume.isNotEmpty()) 1 else 0) + (if (recent.isNotEmpty()) 1 else 0)
                 val sourceRow = if (providerIndex >= 0) offset + providerIndex else
                     offset + groups.size + 2 + (data.sources + demo).indexOfFirst { it.id == origin }.coerceAtLeast(0)
                 focusWhenShown(firstSource) {
-                    if (origin != null && sourcesScroll.layoutInfo.visibleItemsInfo.none { it.index == sourceRow })
-                        sourcesScroll.scrollToItem(sourceRow)
+                    val row = if (card != null) offset - 1 - feeds.size + feeds.indexOfFirst { it.id == card.source }
+                        else if (origin != null) sourceRow else 0
+                    if (sourcesScroll.layoutInfo.visibleItemsInfo.none { it.index == row }) sourcesScroll.scrollToItem(row)
                 }
                 LazyColumn(state=sourcesScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)) {
                     item(key = "actions") { SourceActions(compact) {
-                        Pill("Search all",Icons.Rounded.Search,true,true,if (origin == null) Modifier.focusRequester(firstSource) else Modifier){show(Page.FIND)}
+                        Pill("Search all",Icons.Rounded.Search,true,true,if (origin == null && card == null) Modifier.focusRequester(firstSource) else Modifier){show(Page.FIND)}
                         Pill("Providers", Icons.Rounded.List, small=true) {
                             scope.launch { sourcesScroll.scrollToItem(offset - 1) }
                         }
                         Pill("Downloads",Icons.Rounded.Download,small=true){show(Page.DOWNLOADS)}
                         Pill("Viewing options",Icons.Rounded.Tune,small=true){optionsFrom=mode;show(Page.OPTIONS)}
                     } }
-                    if (feature != null) item(key = "feature") { FeaturedAnime(feature, art.public, compact, ::discover) }
+                    if (feature != null) item(key = "feature") { FeaturedAnime(feature, enabled.getValue(feature.source), visit, dub, art.public, compact, ::discover) }
                     if(resume.isNotEmpty()) item(key = "resume") {OnlineStrip("Continue watching",resume,progress,art,::openWatch)}
                     if(recent.isNotEmpty()) item(key = "recent") {OnlineStrip("Recently added · Jellyfin",recent,progress,art,::openWatch)}
-                    items(feeds, key = { it.name }) { feed ->
-                        DiscoveryRow(feed, discovery[feed].orEmpty(), art.public, { highlighted = it }, ::discover)
+                    items(feeds, key = { "shelf-" + it.id }) { feed ->
+                        LaunchedEffect(previews, feed) { previews.load(feed) }
+                        val titles = previews.rows[feed.id]
+                        val restore = firstSource.takeIf { card?.source == feed.id }
+                        when {
+                            titles == null -> Row(Modifier.fillMaxWidth().height(320.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Spinner(26.dp)
+                                Copy("Loading " + feed.name + "…", 18, colour = Mist)
+                            }
+                            titles.isEmpty() -> Pill("Browse " + feed.name, Icons.Rounded.ChevronRight, small = true,
+                                modifier = if (restore == null) Modifier else Modifier.focusRequester(restore)) {
+                                previews.rows.remove(feed.id)
+                                open(feed)
+                            }
+                            else -> DiscoveryRow(feed.name, titles, art.public, { highlighted = it }, ::discover,
+                                card?.key, restore, browse = { open(feed) })
+                        }
                     }
                     item(key = "providers") {Copy("Anime, cartoons & TV",21,Modifier.padding(top=5.dp))}
                     items(groups) { group ->
@@ -489,7 +529,7 @@ fun OnlineSources() {
             Page.BROWSE, Page.LIBRARY -> {
                 val parent = folders.lastOrNull()
                 val source = selected
-                val builtin = source?.kind == "builtin"
+                val builtin = source?.kind == "builtin" || source?.kind == "web"
                 val root = builtin && parent == null
                 val listing=source?.let { Listing(it,parent,if(parent==null) search else "",if(parent==null)page else 1,latest,dub) }
                 val grid=if(listing!=null) visit.grid(listing) else libraryGrid
@@ -530,7 +570,13 @@ fun OnlineSources() {
                             }
                             else -> visit.list(listing,force)
                         }
-                        if(parent?.kind=="show" || source.kind=="jellyfin") episodes=rows.filter { it.kind=="episode" || it.kind=="play" && it.order>0 }
+                        if (parent?.kind == "show" || source.kind == "jellyfin") episodes = rows.filter {
+                            it.kind == "episode" || it.kind == "play" && it.order > 0 || source.kind == "web" && it.kind == "embed"
+                        }
+                        if (root && force && search.isEmpty() && page == 1 && latest == source.startsLatest) {
+                            previews.rows[source.id] = rows.filter { it.kind == "show" }.take(if (opts.lowMemory) 8 else 16)
+                            if (highlighted?.source == source.id) highlighted = null
+                        }
                         if(!builtin && parent?.kind=="episode") hosts=rows
                         titles=rows
                     } catch(e:CancellationException){throw e}
@@ -584,6 +630,10 @@ fun OnlineSources() {
                     list.all{it.kind=="play" && it.order>0 || it.name=="More titles"} && parent.name!="More titles") {
                     Pill("Download season",Icons.Rounded.Download,small=true){saving=source to list}
                 }
+                if (parent?.kind == "show" && source?.kind == "web") {
+                    Copy(if (source.id == "gotaku") "Gotaku · Episode shortcuts use the latest published number. Availability can vary."
+                        else "Re:ANIME · Choose audio and subtitles in the web player.", 15, colour = Mist, lines = 2)
+                }
                 if (builtin && (problem.isNotBlank() || sessionProxy || usedFallback)) {
                     SourceActions(compact) {
                         if (usedFallback || sessionProxy) Copy(if (sessionProxy) "Using proxy for this visit" else "Proxy fallback used",14,colour=Mist)
@@ -595,17 +645,21 @@ fun OnlineSources() {
                 if (root) {
                     val submit = { search=query.trim(); page=1; retry++; Unit }
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        TvTextField("Search",query,{query=it},Modifier.weight(1f),hint=if(source?.id in setOf("wcosub","wcodub")) "Filter Latest and Popular" else "Search ${source?.name}",
-                            keyboardType=KeyboardType.Text,clearable=true,pill=true,
-                            imeAction=androidx.compose.ui.text.input.ImeAction.Search,onSearch=submit)
+                        Box(Modifier.weight(1f)) {
+                            TvTextField("Search",query,{query=it},hint=if(source?.id in setOf("wcosub","wcodub")) "Filter Latest and Popular" else "Search ${source?.name}",
+                                keyboardType=KeyboardType.Text,clearable=true,pill=true,
+                                imeAction=androidx.compose.ui.text.input.ImeAction.Search,onSearch=submit)
+                        }
                         Pill("Find",Icons.Rounded.Search,true,true,action=submit)
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp),
                         verticalAlignment=Alignment.CenterVertically) {
                         Pill("Popular",Icons.Rounded.Whatshot,!latest && search.isBlank(),true) { latest=false; page=1; query=""; search="" }
-                        if (source?.id != "wcostream") Pill("Latest",Icons.Rounded.Schedule,latest && search.isBlank(),true) {
+                        if (source?.kind == "builtin" && source.id != "wcostream") Pill("Latest",Icons.Rounded.Schedule,latest && search.isBlank(),true) {
                             latest=true; page=1; query=""; search=""
                         }
+                        if (search.isBlank()) Pill(if (gallery) "Grid" else "Highlights",
+                            if (gallery) Icons.Rounded.GridView else Icons.Rounded.ViewCarousel, small = true) { gallery = !gallery }
                         if (page > 1) Pill("Previous",Icons.AutoMirrored.Rounded.ArrowBack,small=true) { page-- }
                         if (page > 1) Copy("Page $page",15,colour=Mist)
                         Pill("Disable source",Icons.Rounded.VisibilityOff,small=true) {
@@ -614,8 +668,19 @@ fun OnlineSources() {
                     }
                 } else if (parent?.kind !in listOf("episode","server")) {
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                        TvTextField("Search",query,{query=it},Modifier.weight(1f),hint=if (parent?.kind=="show") "Filter episodes" else "Filter these titles",
-                            keyboardType=KeyboardType.Text,clearable=true,pill=true)
+                        Box(Modifier.weight(1f)) {
+                            TvTextField("Search",query,{query=it},hint=if (parent?.kind=="show") "Filter episodes" else "Filter these titles",
+                                keyboardType=KeyboardType.Text,clearable=true,pill=true)
+                        }
+                        if (parent?.kind == "show" && builtin && (!compact || source?.id != "kaa")) {
+                            val saved = parent.key in bookmarkKeys
+                            Pill(if (saved) "Saved" else "Save", if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, small = true) {
+                                work {
+                                    val updated = if (saved) data.saved.filterNot { it.same(parent) } else listOf(parent) + data.saved
+                                    persist(data.copy(saved = updated))
+                                }
+                            }
+                        }
                         if (parent?.kind=="show" && source?.id=="kaa")
                             Pill(if (dub) "English first" else "Japanese first",Icons.Rounded.Translate,small=true) { dub=!dub; query="" }
                     }
@@ -635,8 +700,18 @@ fun OnlineSources() {
                         if(seconds >= 3) Pill("Cancel",Icons.Rounded.Close,small=true) { back() }
                     }
                 } else {
+                    if (root && gallery && search.isBlank() && list.any { it.kind == "show" }) {
+                        val owner = checkNotNull(source)
+                        key(owner.id, page, latest) {
+                            ProviderGallery(owner, visit, list, latest, dub, art.public, compact, positions) { open(owner, it) }
+                        }
+                        return@Column
+                    }
                     val filtered=remember(list,root,query) {
-                        if(root || query.isBlank()) list else list.filter{it.name.contains(query,true)||it.detail.contains(query,true)||it.display.contains(query,true)}
+                        if(root || query.isBlank()) list else list.filter {
+                            if (source?.kind == "web" && query.trim().toIntOrNull() != null) it.order == query.trim().toInt()
+                            else it.name.contains(query,true)||it.detail.contains(query,true)||it.display.contains(query,true)
+                        }
                     }
                     if (filtered.isEmpty() && problem.isEmpty()) Copy(when {
                         root && search.isNotBlank() -> "No matches for this search."
@@ -644,6 +719,7 @@ fun OnlineSources() {
                         mode==Page.LIBRARY -> "Save a title with the bookmark button. Only enabled sources appear here."
                         else -> "No video titles available here."
                     },18,colour=Mist,lines=3)
+                    val shortcuts = parent?.kind == "show" && source?.id == DiscoveryFeed.GOTAKU.id
                     val entry = gridEntry(positions, grid, filtered, request)
                     key(parent,source,if (root) search else query,page,latest) {
                         LazyVerticalGrid(state=grid,columns=GridCells.Adaptive(if (root) 148.dp else 224.dp), horizontalArrangement=Arrangement.spacedBy(16.dp),
@@ -654,11 +730,20 @@ fun OnlineSources() {
                                 val watch=progress[item.key]
                                 val done=watch?.done ?: item.watched
                                 val pos=watch?.pos ?: item.position
-                                val canWatch=item.kind=="episode" || item.kind=="play" && item.media==null
+                                val canWatch=item.kind=="episode" || owner.kind=="web" && item.kind=="embed" || item.kind=="play" && item.media==null
                                 val downloadable=item.downloadsFor(owner).isNotEmpty()
                                 Column(Modifier.background(Pane,RoundedCornerShape(14.dp))) {
-                                    val poster = owner.kind == "builtin" && item.kind == "show"
-                                    FocusSurface(onClick = { positions.cards[grid] = item.key; open(owner,item) },modifier=entry(index, item).fillMaxWidth().aspectRatio(if (poster) .78f else 1.78f)) {
+                                    val poster = owner.kind in listOf("builtin","web") && item.kind == "show"
+                                    val choose = { positions.cards[grid] = item.key; open(owner, item) }
+                                    if (shortcuts) {
+                                        FocusSurface(onClick = choose, modifier = entry(index, item).fillMaxWidth().height(66.dp)) {
+                                            Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Icon(Icons.Rounded.PlayCircle, null, Modifier.size(29.dp), tint = Color.White)
+                                                Copy(item.name, 18)
+                                            }
+                                        }
+                                    } else FocusSurface(onClick = choose, modifier = entry(index, item).fillMaxWidth().aspectRatio(if (poster) .78f else 1.78f)) {
                                         Box(Modifier.fillMaxSize()) {
                                             ProviderPoster(item.image, art.forItem(item))
                                             Icon(if (item.kind in listOf("play","embed","episode","server")) Icons.Rounded.PlayCircle else Icons.Rounded.Folder,
@@ -666,9 +751,16 @@ fun OnlineSources() {
                                         }
                                     }
                                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment=Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f).clickable { open(owner,item) }) {
-                                            Copy(item.name,17,lines=2)
-                                            Copy(when {done -> "Watched"; pos>0 -> "Resume · "+secondsLabel(pos); else -> item.detail.ifBlank{owner.name}},14,colour=Mist)
+                                        Column(Modifier.weight(1f).clickable {
+                                            if (shortcuts) work { history.save(item, 0, item.duration, !done) } else choose()
+                                        }) {
+                                            if (!shortcuts) Copy(item.name,17,lines=2)
+                                            Copy(when {done -> "Watched"; shortcuts -> "Mark watched"; pos>0 -> "Resume · "+secondsLabel(pos); else -> item.detail.ifBlank{owner.name}},14,colour=Mist)
+                                        }
+                                        if (shortcuts) FocusSurface(onClick = { work { history.save(item, 0, item.duration, !done) } },
+                                            modifier = Modifier.size(46.dp)) {
+                                            Icon(if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                if (done) "Mark unwatched" else "Mark watched", Modifier.align(Alignment.Center), tint = Color.White)
                                         }
                                         if (owner.kind!="builtin" || item.kind=="show" || item.kind=="episode") FocusSurface(onClick={ work {
                                             val updated = if (saved) data.saved.filterNot { it.same(item) } else listOf(item)+data.saved
@@ -678,7 +770,7 @@ fun OnlineSources() {
                                                 if(saved) "Remove bookmark" else "Save to library",Modifier.align(Alignment.Center),tint=Color.White)
                                         }
                                     }
-                                    if(canWatch || downloadable) Row(Modifier.fillMaxWidth().padding(start=8.dp,end=8.dp,bottom=8.dp),
+                                    if(!shortcuts && (canWatch || downloadable)) Row(Modifier.fillMaxWidth().padding(start=8.dp,end=8.dp,bottom=8.dp),
                                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                         if(canWatch) FocusSurface(onClick={work{
                                             history.save(item,0,item.duration,!done)

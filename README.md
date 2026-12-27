@@ -2,17 +2,23 @@
 
 Colossus TV is an Android IPTV player for phones, tablets and TV screens. Home shows what is live now with programme artwork, channel logos and time remaining. Browse favourites, jump back into recent channels or open the three-hour tablet guide for a full schedule.
 
-[Download the signed universal APK](https://github.com/jtreal/Colossus-TV/releases/download/v1.4.3/Colossus-TV-1.4.3-universal.apk) · [Example repository](docs/example/repository.json) · [Privacy](PRIVACY.md)
+[Download the signed universal APK](https://github.com/jtreal/Colossus-TV/releases/download/v1.4.4/Colossus-TV-1.4.4-universal.apk) · [Example repository](docs/example/repository.json) · [Privacy](PRIVACY.md)
 
 ## Supported devices
 
-Install **Colossus-TV-1.4.3-universal.apk** on Android 7.0 (API 24) or later. It includes 32-bit and 64-bit ARM and Intel libraries. Android selects the right ones during installation. Existing users can install over the previous signed release to keep their data.
+Install **Colossus-TV-1.4.4-universal.apk** on Android 7.0 (API 24) or later. It includes 32-bit and 64-bit ARM and Intel libraries. Android selects the right ones during installation. Existing users can install over the previous signed release to keep their data.
 
 - **Android TV and Google TV** use the TV launcher and remote navigation. This includes compatible boxes and sticks such as the [MECOOL KD3](https://www.mecool.com/products/mecool-kd3-android-tv-stick). Use the directional pad to highlight an item, OK to open it and Back to return.
 - **Fire TV** devices running Android-based [Fire OS 6 or later](https://developer.amazon.com/docs/fire-tv/fire-os-overview) meet the Android version requirement. Check the [device model](https://developer.amazon.com/docs/device-specs/device-specifications-fire-tv-streaming-media-player) and whether it allows sideloading. Fire OS 5 and Amazon [Vega OS](https://developer.amazon.com/apps-and-games/blogs/2026/10/port-your-tv-app-to-react-native-with-adbt) are incompatible.
 - **Android phones and tablets** retain touch controls. Landscape tablets get the wide Home and guide layouts.
 
-Playback depends on the device, codec and source. The 1.4.3 package was checked for all four architectures. See the [1.4.3 checks](docs/1.4.3-tests.md) and the [display and navigation checks](docs/1.3.0-tests.md). Physical Fire TV and KD3 devices have not been tested.
+Playback depends on the device, codec and source. The 1.4.4 package was checked for all four architectures. See the [1.4.4 checks](docs/1.4.4-tests.md) and the [display and navigation checks](docs/1.3.0-tests.md). Physical Fire TV and KD3 devices have not been tested.
+
+## Changes in 1.4.4
+
+- Select a Gotaku or Re:ANIME title and choose an episode. Its own watch page opens in Colossus. **Search all** remains a separate action.
+- Browse featured artwork, summaries where available and poster rows for each built-in provider. **Browse** opens that source. **Grid** switches back to a full listing.
+- Poster rows load as you scroll. The selected title can load extra details after a short pause. **Viewing options** lets you hide the extra rows.
 
 ## Changes in 1.4.3
 
@@ -42,7 +48,8 @@ On tablets the arrow in the upper left steps back one level. Tap a playing video
 
 Choose **Online Sources** from setup or Home. Jellyfin, custom sources and **My library** work independently of an IPTV subscription.
 
-- **Discover** shows public listings from Gotaku and Re:ANIME, two catalogues also used by [AnimeTV](https://github.com/paregi12/AnimeTV). Choose a poster or **Find on my sources** to search your enabled providers. Results and playback depend on the provider. You can turn discovery off in **Viewing options**.
+- **Gotaku** and **Re:ANIME** use the providers’ own HTTPS players in Android System WebView. Re:ANIME lists episodes marked playable. Gotaku uses its published watch link and latest episode numbers, so individual numbers can have gaps. Press Play on the page if needed. Use its controls for servers, subtitles and language choices. These players do not use native track mixing, downloads or progress sync. You can bookmark titles and mark episodes watched manually.
+- In **Viewing options**, turn off **Gotaku and Re:ANIME web players** to remove both from browsing and search, or **Show poster rows for other providers** to hide the other seven previews. The directory also lets you re-enable individual sources. The browsing layout takes inspiration from [AnimeTV](https://github.com/paregi12/AnimeTV).
 - **Providers** jumps to the built-in players and your connections.
 
 - Browse KickAssAnime, WcoAnimeSub, WcoAnimeDub, AnimeHeaven, WCOStream, FboxTV and AsiaFlix. Select a title, episode and available server. Audio, subtitle and quality options vary by title. KickAssAnime supports a Japanese or English preference.
@@ -86,13 +93,13 @@ Open **Online Sources → Proxy · Direct**. Supply a trusted HTTP forward proxy
 - **Automatic** tries direct first and retries eligible requests once through your proxy on connection failures or HTTP 502–504. Certificate errors and access denials do not trigger fallback.
 - **Manual** sends supported requests through the proxy from the start. If the proxy fails, the app reports an error.
 
-This covers the seven built-in sources and both discovery catalogues. **Include Jellyfin** is optional. IPTV, custom repositories and app updates keep their existing connections. Embedded playback requires a WebView with proxy support for proxied connections and cannot use proxy credentials. See [Privacy](PRIVACY.md) before enabling a proxy.
+This covers the seven original providers and both web players. **Include Jellyfin** is optional. IPTV, custom repositories and app updates keep their existing connections. Embedded playback requires a WebView with proxy support for proxied connections and cannot use proxy credentials. See [Privacy](PRIVACY.md) before enabling a proxy.
 
 ## Updates
 
 Automatic checks default to off. On the landscape setup screen choose **Updates**, or go to **Settings → About**. Choose **Check for updates** for a one-off check or enable **Check for updates automatically** for launch checks at most once a day. With automatic checks on, **Background update notifications** can also show release notes when the app is closed. Select **Install** to download the APK and open the Android installer. **Later** skips the offered version during automatic checks. Android may ask for permission to install updates from Colossus TV.
 
-Maintainers should increase both Android version fields and sign with the original release key. Publish a stable GitHub release with a tag such as `v1.4.3` and asset `Colossus-TV-1.4.3-universal.apk`. To keep 1.1.0 clients working, also upload a byte-identical copy named `Colossus-TV-1.4.2-arm64.apk` for that version’s updater. Match both filenames to the new tag on subsequent releases. The updater checks the asset path, size and GitHub SHA-256 digest, then verifies the package ID, version name, increased version code and signing certificate against the installed app. Debug and test builds omit this installer flow.
+Maintainers should increase both Android version fields and sign with the original release key. Publish a stable GitHub release with a tag such as `v1.4.4` and asset `Colossus-TV-1.4.4-universal.apk`. To keep 1.1.0 clients working, also upload a byte-identical copy named `Colossus-TV-1.4.4-arm64.apk` for that version’s updater. Match both filenames to the new tag on subsequent releases. The updater checks the asset path, size and GitHub SHA-256 digest, then verifies the package ID, version name, increased version code and signing certificate against the installed app. Debug and test builds omit this installer flow.
 
 ## Start watching
 
@@ -135,6 +142,6 @@ On the device, open the test build and add `http://127.0.0.1:18973/list.m3u` as 
 
 ## Project and licence
 
-Colossus TV 1.4.3 is an independent modification of [Tiviate v0.9.28](https://github.com/Amitk2108/tiviate/tree/v0.9.28) by Amit Kumar and the Tiviate contributors. Changes through 27 December 2026 include a new package and visual identity, an artwork-led Home screen, tablet setup, a landscape guide with touch navigation, and a separate test build. The Kotlin namespace and database schemas retain upstream names. The production updater uses this repository only. The shared upstream sync-code relay and direct developer reporting remain disabled.
+Colossus TV 1.4.4 is an independent modification of [Tiviate v0.9.28](https://github.com/Amitk2108/tiviate/tree/v0.9.28) by Amit Kumar and the Tiviate contributors. Changes through 27 December 2026 include a new package and visual identity, an artwork-led Home screen, tablet setup, a landscape guide with touch navigation, and a separate test build. The Kotlin namespace and database schemas retain upstream names. The production updater uses this repository only. The shared upstream sync-code relay and direct developer reporting remain disabled.
 
 The project is distributed under the [GNU General Public License v3](LICENSE). See [NOTICE](NOTICE) for attribution and [PRIVACY.md](PRIVACY.md) for data handling. Colossus TV is independent of TiviMate and IPTV providers.

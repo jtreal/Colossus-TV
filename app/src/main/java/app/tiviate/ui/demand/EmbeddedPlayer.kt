@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.activity.compose.BackHandler
+import android.view.View
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,20 +40,31 @@ internal fun WebView.playFromControls() {
 /** Only user-selected HTTPS embeds. Never pass credentials to a provider's JS or HTTP auth callbacks. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, leave: () -> Unit) {
+internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, feed: DiscoveryFeed?,
+                            next: (() -> Unit)?, leave: () -> Unit) {
     val ctx = LocalContext.current
     val url = title.link.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isBlank() && it.password.isBlank() }
     var via by remember { mutableStateOf(proxy.mode == RouteMode.MANUAL) }
     var failed by remember { mutableStateOf("") }
     val web = remember { runCatching { WebView(ctx) }.getOrNull() }
+    var custom by remember { mutableStateOf<View?>(null) }
+    var callback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    fun closeFullScreen() {
+        val old = callback
+        callback = null
+        custom = null
+        old?.onCustomViewHidden()
+    }
+    BackHandler(custom != null) { closeFullScreen() }
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+        if (custom == null) Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(16.dp)) {
             TabletBack(action = leave)
-            Copy(title.name + if (via) " · Proxy" else "",17,Modifier.weight(1f))
+            Copy(title.display.ifBlank { title.name } + if (via) " · Proxy" else "",17,Modifier.weight(1f))
             if (web != null && url != null) {
                 Pill("Play", Icons.Rounded.PlayArrow, small = true) { web.playFromControls() }
             }
+            if (next != null) Pill("Next", Icons.Rounded.SkipNext, small = true, action = next)
             if (!via && proxy.address.isNotEmpty()) Pill("Try proxy",Icons.Rounded.Refresh,small=true) {
                 failed=""; via=true
             }
@@ -60,7 +74,12 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, leave: () -> Uni
             return@Column
         }
         if (failed.isNotEmpty()) Copy(failed,16,Modifier.padding(18.dp),lines=4)
-        AndroidView(factory={ web },modifier=Modifier.fillMaxWidth().weight(1f))
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
+            custom?.let { player ->
+                AndroidView(factory = { player }, modifier = Modifier.fillMaxSize().background(Color.Black))
+            }
+        }
         LifecycleStartEffect(web) { web.onResume(); onStopOrDispose { web.onPause() } }
         DisposableEffect(web) {
             web.settings.apply {
@@ -70,13 +89,25 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, leave: () -> Uni
                 mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 setSupportMultipleWindows(false)
                 javaScriptEnabled=true
+                domStorageEnabled=feed != null
                 setGeolocationEnabled(false)
                 mediaPlaybackRequiresUserGesture=true
+            }
+            web.webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View, cb: CustomViewCallback) {
+                    if (custom != null) { cb.onCustomViewHidden(); return }
+                    if (view.parent != null) { cb.onCustomViewHidden(); return }
+                    custom = view
+                    callback = cb
+                }
+                override fun onHideCustomView() { closeFullScreen() }
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(web,false)
             web.setDownloadListener { _,_,_,_,_ -> }
             onDispose {
                 web.stopLoading()
+                closeFullScreen()
+                web.webChromeClient = null
                 (web.parent as? ViewGroup)?.removeView(web)
                 web.destroy()
             }
@@ -92,7 +123,7 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, leave: () -> Uni
                 // A late-loading embed can have a zero-height video, even after the first frame.
                 // Give only that player a viewport height. Leave controls and playback to the site.
                 private fun fitPlayer(view: WebView, page: String) {
-                    if (!active || page.toHttpUrlOrNull()?.isHttps != true) return
+                    if (feed != null || !active || page.toHttpUrlOrNull()?.isHttps != true) return
                     view.evaluateJavascript("""
                         (() => {
                             if (window !== window.top || window.colossusFitInstalled) return;
@@ -130,7 +161,10 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, leave: () -> Uni
                 }
             }
             val load = Runnable {
-                if (active) web.loadUrl(url.toString(),mapOf("Referer" to "https://fboxtv.bz/"))
+                if (active) {
+                    if (feed == null) web.loadUrl(url.toString(), mapOf("Referer" to "https://fboxtv.bz/"))
+                    else web.loadUrl(url.toString())
+                }
             }
             when {
                 via && (!supports || proxy.username.isNotBlank()) -> failed =

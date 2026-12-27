@@ -18,8 +18,8 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 
 internal data class Provider(val id: String, val name: String, val description: String, val base: String,
-                            val create: () -> AniSource) {
-    fun row() = Source(name,"builtin",base,id = id)
+                            val create: (() -> AniSource)? = null) {
+    fun row() = Source(name, if (create == null) "web" else "builtin", base, id = id)
 }
 
 internal val providers = listOf(
@@ -37,13 +37,24 @@ internal class ProviderSession(private val context: Context, private val http: O
     @Synchronized
     private fun engine(id: String, english: Boolean): AniSource = engines.getOrPut(id to english) {
         val entry = providers.first { it.id == id }
-        entry.create().apply {
+        checkNotNull(entry.create).invoke().apply {
             name = entry.name
             baseUrl = entry.base
             transport = http
             englishAudio = english
             settings = context.getSharedPreferences("provider_$id", Context.MODE_PRIVATE)
         }
+    }
+
+    suspend fun feature(source: Source, title: Title, dub: Boolean): Title {
+        val show = SAnime.create().apply { url = title.link; this.title = title.name; thumbnail_url = title.image }
+        val item = engine(source.id, dub).fetchAnimeUpdate(show, emptyList(), fetchDetails = true, fetchEpisodes = false).anime
+        fun picture(value: String?) = value?.takeIf { it.isNotBlank() }?.let { source.address.toHttpUrlOrNull()?.resolve(it) }
+            ?.takeIf { it.username.isEmpty() && it.password.isEmpty() }?.toString().orEmpty()
+        return title.copy(image = picture(item.thumbnail_url).ifEmpty { title.image },
+            banner = picture(item.background_url).ifEmpty { title.banner },
+            detail = item.genre.orEmpty().ifBlank { title.detail },
+            summary = synopsis(item.description.orEmpty()).ifBlank { title.summary })
     }
 
     suspend fun browse(source: Source, parent: Title?, term: String, page: Int, latest: Boolean, dub: Boolean): List<Title> {
@@ -67,7 +78,9 @@ internal class ProviderSession(private val context: Context, private val http: O
                             parsed.username.isEmpty() && parsed.password.isEmpty()
                         }?.toString()
                     }
-                    Title(it.title, "show", it.url, source.name, cover.orEmpty())
+                    Title(it.title, "show", it.url, it.genre.orEmpty().ifBlank { source.name }, cover.orEmpty(),
+                        summary = synopsis(it.description.orEmpty()), banner = it.background_url.orEmpty().toHttpUrlOrNull()
+                            ?.takeIf { u -> u.username.isEmpty() && u.password.isEmpty() }?.toString().orEmpty())
                 } + if (result.hasNextPage && result.animes.isNotEmpty()) listOf(
                     Title("Next page", "more", (page + 1).toString(), source.name)
                 ) else emptyList()

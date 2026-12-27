@@ -42,7 +42,9 @@ internal data class Title(
     val name: String, val kind: String, val link: String, val detail: String = "", val image: String = "",
     val type: String = "", val source: String = "", val media: Video? = null,
     val options: List<SaveOption> = emptyList(), val position: Long = 0, val watched: Boolean = false,
-    val duration: Long = 0, val order: Int = 0, val display: String = "", val season: String = ""
+    val duration: Long = 0, val order: Int = 0, val display: String = "", val season: String = "",
+    // Session-only display data. Keep library and watch-history records small.
+    val banner: String = "", val summary: String = ""
 ) {
     fun json() = JSONObject().put("name", name).put("kind", kind).put("link", link).put("detail", detail)
         .put("image", image).put("type", type).put("source", source)
@@ -119,7 +121,7 @@ internal class Sources(context: Context, val parent: OkHttpClient, val proxy: Pr
     private fun auth(id: String) = "MediaBrowser Client=\"Colossus TV\", Device=\"Android\", DeviceId=\"$id\", Version=\"${BuildConfig.VERSION_NAME}\""
     // Jellyfin credentials only travel to the server and base path that issued them.
     fun playerClient(source: Source): OkHttpClient {
-        if (source.kind == "builtin") return routed
+        if (source.kind == "builtin" || source.kind == "web") return routed
         if (source.kind != "jellyfin") return http
         val base = safeUrl(source.address)
         // Redirects must also be disabled on the automatic retry client.
@@ -217,9 +219,24 @@ internal class Sources(context: Context, val parent: OkHttpClient, val proxy: Pr
             }.ifEmpty { throw Problem("This add-on returned no direct HTTP video for this title.") }
         }
     }
+    suspend fun feature(s: Source, title: Title, dub: Boolean): Title = withContext(Dispatchers.IO) {
+        when {
+            s.kind == "builtin" -> providers.feature(s, title, dub)
+            s.id == DiscoveryFeed.REANIME.id -> {
+                val obj = JSONObject(fetch(DiscoveryFeed.REANIME.details(title.link), s))
+                title.copy(summary = synopsis(obj.optString("description")),
+                    banner = obj.optString("banner_image").toHttpUrlOrNull()?.takeIf {
+                        it.isHttps && it.username.isEmpty() && it.password.isEmpty()
+                    }?.toString().orEmpty())
+            }
+            else -> title
+        }
+    }
+
     suspend fun browse(s: Source, parent: Title?, term: String = "", page: Int = 1, latest: Boolean = false, dub: Boolean = false): List<Title> = withContext(Dispatchers.IO) {
         val result = when (s.kind) {
             "builtin" -> providers.browse(s,parent,term,page,latest,dub)
+            "web" -> webCatalogue(s,parent,term,page)
             "jellyfin" -> jellyfinPage(s,parent,term)
             "stremio" -> manifest(s,parent)
             "demo","m3u" -> {

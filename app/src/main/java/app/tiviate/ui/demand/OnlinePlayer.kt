@@ -119,7 +119,19 @@ internal fun OnlinePlayer(
     val reports=remember {kotlinx.coroutines.channels.Channel<Triple<String,Long,Boolean>>(16)}
     val ctxApp=ctx.applicationContext
     if(selected.kind=="embed") {
-        EmbeddedPlayer(api.proxy,selected,leave)
+        val feed = DiscoveryFeed.entries.find { source.id == it.id }
+        if (source.kind == "web" && feed?.allows(selected.link) != true) {
+            Column(Modifier.padding(18.dp)) {
+                TabletBack(action = leave)
+                Copy("Reopen the episode from its source.", 16)
+            }
+            return
+        }
+        val index = request.series.indexOfFirst { it.key == selected.key }
+        val nextEpisode = if (feed != null && index >= 0) request.series.getOrNull(index + 1) else null
+        EmbeddedPlayer(api.proxy, selected, feed, nextEpisode?.let { ep ->
+            { onReplace(PlayRequest(source, ep, series = request.series)) }
+        }, leave)
         return
     }
     LaunchedEffect(jellyId) {

@@ -16,6 +16,8 @@ import java.util.WeakHashMap
 /** Remember only the main card, never a bookmark, download or Back button. */
 internal class BrowseFocus {
     var source: String? = null
+    var homeCard: Title? = null
+    var galleryCard: String? = null
     val cards = WeakHashMap<LazyGridState, String>()
 }
 

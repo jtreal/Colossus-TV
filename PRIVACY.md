@@ -1,6 +1,6 @@
 # Colossus TV privacy
 
-Updated 27 December 2026 for Colossus TV 1.4.3.
+Updated 27 December 2026 for Colossus TV 1.4.4.
 
 ## Playlists and viewing
 
@@ -24,7 +24,9 @@ Your source addresses, bookmarks and Jellyfin session tokens are stored locally 
 
 Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The Online Sources library is local to the installation and shared between adult profiles.
 
-Opening Online Sources requests public anime listings from Gotaku and Re:ANIME and downloads artwork from their image hosts. Disable **Discover anime from Gotaku and Re:ANIME** under **Viewing options** to stop these requests. Choosing a discovery card searches the enabled sources for that title.
+Online Sources loads listings and public artwork as enabled provider rows come into view. Highlighting a poster may request more details from that provider. Turn off **Show poster rows for other providers** in **Viewing options** to stop automatic previews of the seven original providers. Turn off **Gotaku and Re:ANIME web players** to remove those two services from browsing and search. The directory also supports disabling individual providers.
+
+Choosing a Gotaku or Re:ANIME episode opens the provider’s HTTPS watch page inside Android System WebView. The provider and its embedded services can receive the episode address and playback requests. The site can store first-party cookies and website data on this device. The player blocks pop-ups, third-party cookies, downloads and navigation to other top-level hosts. Colossus does not submit that episode title to other services when you play it.
 
 **Search all** sends your submitted query to enabled online services that support remote search. Sources with local filtering receive catalogue requests. Opening Home or Online Sources can request recent titles from connected Jellyfin servers. Browsing can cache public artwork on disk and keeps authenticated Jellyfin artwork in memory. The optional fallback setting can contact another listed video server for the same episode.
 

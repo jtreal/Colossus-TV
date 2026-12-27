@@ -111,7 +111,8 @@ internal fun OptionPage(opts:ViewingOptions,save:(ViewingOptions)->Unit) {
         line("Adaptive video quality",if(opts.quality==0)"Auto" else "Up to ${opts.quality}p"){save(opts.copy(quality=cycle(listOf(0,480,720,1080,2160),opts.quality)))}
         toggle("Play next episode",opts.autoNext){save(opts.copy(autoNext=!opts.autoNext))}
         toggle("Try another video server on failure",opts.failover){save(opts.copy(failover=!opts.failover))}
-        toggle("Discover anime from Gotaku and Re:ANIME",opts.discovery){save(opts.copy(discovery=!opts.discovery))}
+        toggle("Gotaku and Re:ANIME web players",opts.discovery){save(opts.copy(discovery=!opts.discovery))}
+        toggle("Show poster rows for other providers",opts.providerRows){save(opts.copy(providerRows=!opts.providerRows))}
         toggle("Show playback diagnostics",opts.diagnostics){save(opts.copy(diagnostics=!opts.diagnostics))}
         toggle("Low-memory mode",opts.lowMemory){save(opts.copy(lowMemory=!opts.lowMemory))}
         toggle("Sync playback progress with Jellyfin",opts.sync){save(opts.copy(sync=!opts.sync))}
