@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#020715">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Colossus TV — Orbit</title>
+<style>
+*{box-sizing:border-box}html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden}
+body{background:radial-gradient(ellipse at center,#020613 36%,#04152f 63%,#063664 71%,#0a193c 74%,#05091c 84%,#020312)}
+canvas{opacity:0}canvas.ready{opacity:1}
+</style>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<!-- Shared with the Android GLES 3 renderer. Each vertex is generated from its ID. -->
+<script id="sky-v" type="x-shader/x-vertex">#version 300 es
+out vec2 uv;
+void main(){
+    vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+    uv=p*2.-1.;
+    gl_Position=vec4(uv,0.,1.);
+}
+</script>
+<script id="sky-f" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 colour;
+void main(){
+    float r=length(uv);
+    float rim=exp(-7.*(r-1.05)*(r-1.05));
+    float violet=clamp(.47+.43*uv.y-.32*uv.x,0.,1.);
+    vec3 haze=mix(vec3(0.,.063,.139),vec3(.043,.015,.123),violet);
+    colour=vec4(vec3(.005,.015,.047)+haze*rim,1.);
+}
+</script>
+<script id="orbit-v" type="x-shader/x-vertex">#version 300 es
+precision highp float;
+uniform float time;
+uniform float quality;
+uniform vec2 resolution;
+uniform vec2 pointer;
+out vec3 radiance;
+out float star;
+const float TAU=6.2831853;
+float rand(float n){return fract(sin(n*118.371+18.71)*43758.545);}
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+void main(){
+    int id=gl_VertexID;
+    int lane=id%100;
+    float seed=float(id);
+    float t=time*.163;
+    float px=clamp(sqrt(resolution.x*resolution.y)/1270.,.64,2.5);
+    star=0.;
+    if(lane==99){
+        vec2 q=vec2(rand(seed+.13),rand(seed+.96))*2.-1.;
+        float flick=pow(max(0.,sin(t*(2.1+rand(seed)*3.)+seed)),14.);
+        float mag=rand(seed+.61);
+        star=step(.958,mag);
+        radiance=mix(vec3(.22,.5,1.),vec3(.63,1.,1.),mag)*(.10+.62*mag*mag+flick*1.2)
+            *smoothstep(.44,1.04,length(q));
+        gl_Position=vec4(q+pointer*.019*mag,0.,1.);
+        gl_PointSize=px*(1.7+2.1*mag+star*(8.+flick*11.));
+        return;
+    }
+    bool strand=lane>=85 && lane<94;
+    bool dust=lane>=94;
+    float row=float(lane);
+    // Every group of 100 contains the full cross-section, filaments and stars.
+    float u=TAU*((float(id/100)+(strand?float(lane%3)/3.:.31*sin(row*2.36)))/(1000.*quality));
+    float h3=3.*u+t*.78+.32*sin(t*.83);
+    float h5=5.*u-t*.92+.35*cos(t*.47);
+    float a=sin(h3), b=sin(h5);
+    float v=TAU*(row/85.);
+    float twist=2.*u+.63*a-.43*b+t*.39;
+    float fade=1.;
+    if(strand) v=TAU*float((lane-85)/3)/3.+3.*u-.55*t;
+    if(dust){
+        v=TAU*rand(seed);
+        fade=rand(seed+.28);
+        u-=.09*fade;
+    }
+    float width=.219+.05*cos(h3-h5)+.036*sin(h5+.4);
+    float bend=v+.26*sin(3.*v+2.*u-t)+.14*sin(h5+v);
+    vec2 cloth=vec2(cos(bend),.31*sin(bend)+.21*sin(3.*bend+u-.6*t));
+    if(strand) cloth=vec2(1.03*cos(v),.65*sin(v));
+    if(dust) cloth*=1.+fade*.8;
+    cloth=rot(twist)*cloth;
+    float r=.956+.092*a+.078*b+.056*sin(2.*u-1.1*t)+width*cloth.x;
+    float z=.20*cos(h3)+.086*sin(h5)+.42*cloth.y;
+    vec3 p=vec3(cos(u)*r,sin(u)*r,z);
+    p.yz=rot(.28+.13*sin(t*.53)+pointer.y*.036)*p.yz;
+    p.xz=rot(-.13+.10*cos(t*.71)+pointer.x*.05)*p.xz;
+    float perspective=2.95/(3.02-p.z);
+    vec2 q=p.xy*perspective;
+    // An anamorphic lens keeps the opening centred on all aspect ratios.
+    float aspect=resolution.x/resolution.y;
+    q*=vec2(mix(1.025,.993,smoothstep(.5,1.7,aspect)),1.07);
+    q+=pointer*(.027+.045*p.z);
+    gl_Position=vec4(q,0.,1.);
+    float nearZ=smoothstep(-.74,.79,p.z);
+    float tint=.5+.5*sin(2.*u+.61*t+.72*cos(h3)+.4*cloth.x);
+    vec3 ice=vec3(.026,.92,.91), blue=vec3(.036,.285,1.), purple=vec3(.37,.083,1.);
+    vec3 rgb=mix(mix(purple,blue,smoothstep(.02,.51,tint)),ice,smoothstep(.43,.99,tint));
+    float pulses=.5+.5*cos(7.*v+3.*u-.82*t+.7*sin(h5));
+    float intensity=(.31+.78*nearZ)*(.44+.76*pulses)*(.82+.25*rand(seed));
+    float size=4.25+nearZ*1.58;
+    if(strand){
+        float pulse=pow(.5+.5*sin(9.*u-2.1*t+v),5.);
+        rgb=mix(rgb,vec3(.45,.94,1.),.22+.32*pulse);
+        size=7.1+2.4*pulse;
+        intensity=.35+.48*nearZ+.34*pulse;
+    }
+    if(dust){
+        size=10.+fade*12.;
+        intensity=(1.-fade)*.095;
+    }
+    float compensation=clamp(1./sqrt(quality),1.,2.1);
+    float opening=smoothstep(.44,.73,length(q));
+    gl_PointSize=size*px*sqrt(compensation);
+    radiance=rgb*intensity*opening*compensation;
+}
+</script>
+<script id="orbit-f" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+in vec3 radiance;
+in float star;
+out vec4 colour;
+void main(){
+    vec2 d=gl_PointCoord*2.-1.;
+    float r2=dot(d,d);
+    float halo=exp(-4.8*r2);
+    float core=exp(-19.*r2);
+    float light=.8*core+.20*halo;
+    if(star>.5){
+        vec2 flare=exp(-abs(d)*vec2(42.,42.));
+        light=exp(-42.*r2)+.68*halo*(flare.x+flare.y);
+    }
+    colour=vec4(radiance*light,1.);
+}
+</script>
+<script>
+'use strict';
+(() => {
+  const canvas=document.querySelector('canvas');
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,stencil:false,depth:false,powerPreference:'low-power'});
+  if(!gl) return; // The CSS midnight gradient also works with JavaScript disabled.
+  let sky,orbit,loc,raf=0,last=0,elapsed=0,frames=0,sample=0,quality=1,scale=1,ready=false;
+  let x=0,y=0,tx=0,ty=0;
+  const shader=(type,id)=>{
+    const s=gl.createShader(type);
+    gl.shaderSource(s,document.getElementById(id).textContent);
+    gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  function program(name){
+    const p=gl.createProgram();
+    for(const [type,suffix] of [[gl.VERTEX_SHADER,'-v'],[gl.FRAGMENT_SHADER,'-f']]){
+      const s=shader(type,name+suffix);
+      gl.attachShader(p,s);
+      gl.deleteShader(s);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+  function resize(){
+    const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
+    const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(3300000/(w*h)))*scale;
+    canvas.width=Math.max(1,Math.round(w*ratio));
+    canvas.height=Math.max(1,Math.round(h*ratio));
+    gl.viewport(0,0,canvas.width,canvas.height);
+  }
+  function render(){
+    gl.disable(gl.BLEND);
+    gl.useProgram(sky);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE,gl.ONE);
+    gl.useProgram(orbit);
+    gl.uniform1f(loc.time,elapsed);
+    gl.uniform1f(loc.quality,quality);
+    gl.uniform2f(loc.resolution,canvas.width,canvas.height);
+    gl.uniform2f(loc.pointer,x,y);
+    gl.drawArrays(gl.POINTS,0,Math.round(1000*quality)*100);
+    canvas.className='ready';
+  }
+  function tick(now){
+    raf=0;
+    if(!ready || document.hidden) return;
+    const dt=last?now-last:0;
+    last=now;
+    elapsed+=Math.min(dt,65)*.001;
+    const inertia=1-Math.exp(-dt*.0033);
+    x+=(tx-x)*inertia; y+=(ty-y)*inertia;
+    if(dt>0 && dt<300){sample+=dt; frames++;}
+    if(sample>=1800){
+      const ms=sample/frames;
+      if(ms>23 && quality>.2) quality=Math.max(.2,Math.round(quality*7.5)/10);
+      else if(ms<18 && quality<1) quality=Math.min(1,Math.round(quality*10+1)/10);
+      const next=quality<.4?.74:1;
+      if(next!==scale){scale=next;resize();}
+      sample=frames=0;
+    }
+    render();
+    if(!motion.matches) raf=requestAnimationFrame(tick);
+  }
+  function wake(){
+    cancelAnimationFrame(raf);
+    last=sample=frames=raf=0;
+    if(!ready || document.hidden) return;
+    if(motion.matches){x=y=tx=ty=0;render();}
+    else raf=requestAnimationFrame(tick);
+  }
+  function start(){
+    try{
+      sky=program('sky'); orbit=program('orbit');
+      loc=Object.fromEntries(['time','quality','resolution','pointer'].map(k=>[k,gl.getUniformLocation(orbit,k)]));
+      ready=true;resize();wake();
+    }catch(e){ready=false;canvas.className='';console.error(e);}
+  }
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;canvas.className='';wake();});
+  canvas.addEventListener('webglcontextrestored',start);
+  addEventListener('pointermove',e=>{if(!motion.matches){tx=e.clientX/innerWidth*2-1;ty=1-e.clientY/innerHeight*2;}},{passive:true});
+  document.addEventListener('pointerleave',()=>{tx=ty=0;});
+  addEventListener('resize',()=>{if(ready){resize();wake();}});
+  addEventListener('pagehide',()=>{cancelAnimationFrame(raf);});
+  addEventListener('pageshow',wake);
+  document.addEventListener('visibilitychange',wake);
+  motion.addEventListener('change',wake);
+  start();
+})();
+</script>
+</body>
+</html>

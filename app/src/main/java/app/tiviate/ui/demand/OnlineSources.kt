@@ -3,6 +3,8 @@ package app.tiviate.ui.demand
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -57,7 +59,7 @@ private fun Modifier.sourcesBackdrop(): Modifier {
     }
     val fade = remember {
         Brush.verticalGradient(0f to Color(0x66041238), .18f to Color.Transparent,
-            .52f to Color(0x99091856), 1f to Midnight)
+            .52f to Color(0x71091856), 1f to Color(0xa4071345))
     }
     return paint(
         painterResource(R.drawable.colossus_harbour), sizeToIntrinsics = false,
@@ -78,8 +80,26 @@ internal fun SourceActions(compact: Boolean, modifier: Modifier = Modifier, cont
     }
 }
 
+// A remote step should move the shelf once. Avoid queuing an entire spring animation for
+// each card on a TV. The touch layout retains the standard fling and bring-into-view policy.
+@OptIn(ExperimentalFoundationApi::class)
+private object TvShelfScroll : BringIntoViewSpec {
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec = androidx.compose.animation.core.snap<Float>()
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        app.tiviate.ui.theme.comfortScroll(offset, size, containerSize)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OnlineSources() {
+    if (LocalFormFactor.current == FormFactor.TV) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides TvShelfScroll) { SourcesContent() }
+    } else SourcesContent()
+}
+
+@Composable
+private fun SourcesContent() {
     val app = LocalContext.current.applicationContext
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
@@ -155,7 +175,7 @@ fun OnlineSources() {
     val previews = remember(visit, opts.audio, directory, data.disabled, opts.providerRows) {
         ShelfPreviews(visit, opts.lowMemory, opts.audio == "en")
     }
-    var highlighted by remember(previews) { mutableStateOf<Title?>(null) }
+    val highlighted = remember(previews) { mutableStateOf<Title?>(null) }
     val resume=remember(watched,enabled){watched.filter{it.pos>0 && !it.done && it.ref.source in enabled}.take(14).map{it.ref}}
     val bookmarkKeys=remember(data.saved){data.saved.mapTo(hashSetOf()){it.key}}
     LaunchedEffect(findTerm,sources,visit) {
@@ -287,11 +307,11 @@ fun OnlineSources() {
         return
     }
     val title = when (mode) {
-        Page.SOURCES -> "Online Sources"
+        Page.SOURCES -> "Streaming"
         Page.DOWNLOADS -> "Downloads"
-        Page.FIND -> "Search online sources"
+        Page.FIND -> "Search Streaming"
         Page.OPTIONS -> "Viewing options"
-        Page.PROXY -> "Online Sources · Proxy"
+        Page.PROXY -> "Streaming · Proxy"
         Page.LIBRARY -> "My library"
         Page.JELLYFIN -> "Connect Jellyfin"
         Page.ADD -> "Add a source or repository"
@@ -300,9 +320,18 @@ fun OnlineSources() {
     }
     val compact = LocalConfiguration.current.screenWidthDp < 720
     val wide = LocalConfiguration.current.screenWidthDp >= 960
-    Column(Modifier.fillMaxSize().sourcesBackdrop().padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 18.dp),
+    val sharedMenu = !compact && mode == Page.SOURCES && saving == null
+    Column(Modifier.fillMaxSize().sourcesBackdrop()) {
+        if (sharedMenu) {
+            val kids by graph.profiles.kidsOn.collectAsState(initial = true)
+            GlassNavigation(settings, kids, null, null, null,
+                choose = {}, guide = { nav.showLiveGuide() }, streaming = true,
+                proxy = if (ready) ({ show(Page.PROXY) }) else null,
+                myLibrary = if (ready) ({ show(Page.LIBRARY) }) else null)
+        }
+    Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (!sharedMenu) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             TabletBack { back() }
             if (compact) Spacer(Modifier.weight(1f)) else Copy(if(saving!=null) "Download" else title, 28, Modifier.weight(1f))
             if (mode == Page.SOURCES && ready && !compact) Pill("Proxy · ${data.proxy.mode.label}", Icons.Rounded.Tune, small=true) { show(Page.PROXY) }
@@ -385,12 +414,12 @@ fun OnlineSources() {
                 val feeds = directory.mapNotNull { enabled[it.id] }.filter { it.kind == "web" || opts.providerRows }
                 val card = remember { positions.homeCard?.takeIf { saved -> feeds.any { it.id == saved.source } } }
                 val origin = remember { positions.source?.takeIf { it in enabled && card == null } }
-                val feature = highlighted ?: feeds.firstNotNullOfOrNull { previews.rows[it.id]?.firstOrNull() }
+                val feature = feeds.firstNotNullOfOrNull { previews.rows[it.id]?.firstOrNull() }
                 fun discover(item: Title) {
                     val owner = enabled[item.source] ?: return
                     positions.homeCard = item
                     positions.source = null
-                    highlighted = item
+                    highlighted.value = item
                     fromShelf = true
                     open(owner, item)
                 }
@@ -415,7 +444,10 @@ fun OnlineSources() {
                         Pill("Downloads",Icons.Rounded.Download,small=true){show(Page.DOWNLOADS)}
                         Pill("Viewing options",Icons.Rounded.Tune,small=true){optionsFrom=mode;show(Page.OPTIONS)}
                     } }
-                    if (feature != null) item(key = "feature") { FeaturedAnime(feature, enabled.getValue(feature.source), visit, dub, art.public, compact, ::discover) }
+                    if (feature != null) item(key = "feature") {
+                        val banner = settledTitle(highlighted, feature, sourcesScroll, 1)
+                        enabled[banner.source]?.let { FeaturedAnime(banner, it, visit, dub, art.public, compact, ::discover) }
+                    }
                     if(resume.isNotEmpty()) item(key = "resume") {OnlineStrip("Continue watching",resume,progress,art,::openWatch)}
                     if(recent.isNotEmpty()) item(key = "recent") {OnlineStrip("Recently added · Jellyfin",recent,progress,art,::openWatch)}
                     items(feeds, key = { "shelf-" + it.id }) { feed ->
@@ -433,7 +465,7 @@ fun OnlineSources() {
                                 previews.rows.remove(feed.id)
                                 open(feed)
                             }
-                            else -> DiscoveryRow(feed.name, titles, art.public, { highlighted = it }, ::discover,
+                            else -> DiscoveryRow(feed.name, titles, art.public, { highlighted.value = it }, ::discover,
                                 card?.key, restore, browse = { open(feed) })
                         }
                     }
@@ -575,7 +607,7 @@ fun OnlineSources() {
                         }
                         if (root && force && search.isEmpty() && page == 1 && latest == source.startsLatest) {
                             previews.rows[source.id] = rows.filter { it.kind == "show" }.take(if (opts.lowMemory) 8 else 16)
-                            if (highlighted?.source == source.id) highlighted = null
+                            if (highlighted.value?.source == source.id) highlighted.value = null
                         }
                         if(!builtin && parent?.kind=="episode") hosts=rows
                         titles=rows
@@ -799,5 +831,6 @@ fun OnlineSources() {
                 }
             }
         }
+    }
     }
 }

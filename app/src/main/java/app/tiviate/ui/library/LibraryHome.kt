@@ -99,6 +99,7 @@ import app.tiviate.ui.player.clock
 import app.tiviate.ui.player.focusSoon
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
+import app.tiviate.ui.glass.ScreenArtwork
 import app.tiviate.ui.theme.ThemeState
 import app.tiviate.ui.theme.Tokens
 import kotlinx.coroutines.delay
@@ -117,21 +118,25 @@ fun LibraryScreen(seriesTab: Boolean) {
     val phone = LocalFormFactor.current == FormFactor.PHONE
     val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(graph.settings.latest)
     val kids by graph.profiles.kidsOn.collectAsStateWithLifecycle(true)
-    Column(Modifier.fillMaxSize()) {
-        if (!phone) app.tiviate.ui.glass.GlassNavigation(settings, kids, null, seriesTab, null, choose = { group ->
-            if (settings.activePlaylistId != null) nav.homeGroup = group
-            nav.replaceAll(if (settings.activePlaylistId == null) Screen.Welcome else Screen.Home)
-        }, guide = {
-            if (settings.activePlaylistId == null) nav.replaceAll(Screen.Welcome)
-            else if (nav.previous == Screen.Guide) nav.back() else nav.push(Screen.Guide)
-        })
-        Box(Modifier.weight(1f)) { LibraryContent(seriesTab) }
-        if (phone && settings.activePlaylistId != null) PhoneBottomBar(if (seriesTab) PhoneTab.SERIES else PhoneTab.LIBRARY)
+    var artwork by remember(seriesTab, settings.activePlaylistId) { mutableStateOf<String?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        if (!phone) ScreenArtwork(url = artwork, modifier = Modifier.testTag("library_hero_image"))
+        Column(Modifier.fillMaxSize()) {
+            if (!phone) app.tiviate.ui.glass.GlassNavigation(settings, kids, null, seriesTab, null, choose = { group ->
+                if (settings.activePlaylistId != null) nav.homeGroup = group
+                nav.replaceAll(if (settings.activePlaylistId == null) Screen.Welcome else Screen.Home)
+            }, guide = {
+                if (settings.activePlaylistId == null) nav.replaceAll(Screen.Welcome)
+                else if (nav.previous == Screen.Guide) nav.back() else nav.push(Screen.Guide)
+            })
+            Box(Modifier.weight(1f)) { LibraryContent(seriesTab) { artwork = it } }
+            if (phone && settings.activePlaylistId != null) PhoneBottomBar(if (seriesTab) PhoneTab.SERIES else PhoneTab.LIBRARY)
+        }
     }
 }
 
 @Composable
-private fun LibraryContent(seriesTab: Boolean) {
+private fun LibraryContent(seriesTab: Boolean, onArtwork: (String?) -> Unit) {
     val graph = LocalGraph.current
     val tv = LocalFormFactor.current == FormFactor.TV
     val phone = !tv && LocalFormFactor.current == FormFactor.PHONE
@@ -151,7 +156,7 @@ private fun LibraryContent(seriesTab: Boolean) {
     var searchBusy by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val search = query.trim()
-    var heroImage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(search.isEmpty()) { if (search.isNotEmpty()) onArtwork(null) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (tv) focusSoon(first) }
     // TV: Left from the rows or the Movies tab opens the groups beside the menu (like Live TV); closing it goes back there.
@@ -170,16 +175,6 @@ private fun LibraryContent(seriesTab: Boolean) {
     LaunchedEffect(Unit) { graph.appScope.launch { graph.trackers.pull() } }
 
     Box(Modifier.fillMaxSize().testTag("library_screen")) {
-        // The highlighted title's picture, behind the top of the screen, fading into the background.
-        if (!phone && search.isEmpty()) {
-            Crossfade(heroImage, animationSpec = if (ThemeState.animations) tween(450) else snap(), label = "hero") { image ->
-                Box(Modifier.fillMaxWidth().fillMaxHeight(0.62f)) {
-                    app.tiviate.ui.glass.Cover(-1, image, Modifier.fillMaxSize().testTag("library_hero_image"), wide = true)
-                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Tokens.Background, 0.38f to Tokens.Background.copy(alpha = 0.85f), 1f to Tokens.Background.copy(alpha = 0.15f))))
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Tokens.Background.copy(alpha = 0f), 1f to Tokens.Background)))
-                }
-            }
-        }
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(horizontal = Tokens.SafeMargin).padding(top = Tokens.SafeMargin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -220,7 +215,7 @@ private fun LibraryContent(seriesTab: Boolean) {
                     LibraryGrid(pid, seriesTab, all = true, category = null, search = search, sort = VodSort.PROVIDER, modifier = Modifier.weight(1f), onSearching = { searchBusy = it })
                 } else {
                     HomeRows(
-                        pid, seriesTab, saved = savedTab, onHeroImage = { heroImage = it }, modifier = Modifier.weight(1f), rowsFocus = rowsFocus,
+                        pid, seriesTab, saved = savedTab, onHeroImage = onArtwork, modifier = Modifier.weight(1f), rowsFocus = rowsFocus,
                         onLeft = if (tv) ({ openDrawer(fromTabs = false) }) else null,
                         onResumeHold = { holding = it; held = true },
                         removing = removing, onRemoved = { removing = null },

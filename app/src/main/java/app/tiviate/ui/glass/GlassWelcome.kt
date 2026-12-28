@@ -13,22 +13,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tiviate.data.db.PlaylistType
 import app.tiviate.ui.*
-import app.tiviate.ui.components.Clock
 import app.tiviate.ui.components.ActionButton
 
 @Composable
-internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> Unit, note: String?, restore: @Composable () -> Unit) {
+internal fun GlassWelcome(first: FocusRequester, demo: () -> Unit, note: String?, restore: @Composable () -> Unit) {
     val nav = LocalNavigator.current
+    val prefs = LocalGraph.current.settings
+    val settings by prefs.screenSettings.collectAsStateWithLifecycle(prefs.latest)
     var restoring by remember { mutableStateOf(false) }
     if (restoring) Dialog(onDismissRequest = { restoring = false }) {
         Column(Modifier.background(Midnight, RoundedCornerShape(20.dp)).verticalScroll(rememberScrollState()).padding(30.dp),
@@ -50,36 +49,25 @@ internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> 
         val spaceForSetup = tile + if (compact) 76.dp else 81.dp
         val hero = minOf(height * .67f, height - spaceForSetup)
             .coerceAtLeast(if (compact) 266.dp else 390.dp)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Box(Modifier.fillMaxWidth().heightIn(min=hero)) {
-                Cover(-1, null, Modifier.matchParentSize(), wide = true)
-                HeroShade()
-                Column(Modifier.fillMaxWidth().heightIn(min=hero).padding(horizontal=edge)) {
-                    FlowRow(Modifier.fillMaxWidth().padding(vertical=if(tight) 9.dp else if(compact) 14.dp else 24.dp),
-                        horizontalArrangement=Arrangement.spacedBy(18.dp),
-                        verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.align(Alignment.CenterVertically)) { Wordmark(compact) }
-                        Pill("TV Series", Icons.Rounded.Tv, small=true,modifier=Modifier.heightIn(min=48.dp).testTag("tv_series")) { nav.library(true) }
-                        Pill("Movies", Icons.Rounded.Movie, small=true,modifier=Modifier.heightIn(min=48.dp).testTag("movies")) { nav.library(false) }
-                        Pill("Online Sources", Icons.Rounded.Public, small=true,modifier=Modifier.heightIn(min=48.dp).testTag("online_sources")) { nav.push(Screen.OnlineSources) }
-                        if (width >= 960.dp) Box(Modifier.weight(1f).align(Alignment.CenterVertically),contentAlignment=Alignment.CenterEnd) {
-                            Clock(TextStyle(fontSize=if(compact) 17.sp else 20.sp,fontWeight=FontWeight.Medium,color=Color.White))
-                        }
-                    }
-                    Column(Modifier.widthIn(max=if(tight) 560.dp else if(compact) 510.dp else 700.dp).padding(top=if(tight) 2.dp else if(compact) 6.dp else 28.dp,bottom=if(tight) 14.dp else 24.dp)) {
+        val scroller = rememberScrollState()
+        if (!HomeBackdrop(settings)) ScreenArtwork(modifier = Modifier.testTag("welcome_artwork"))
+        Column(Modifier.fillMaxSize().verticalScroll(scroller)) {
+            Column(Modifier.fillMaxWidth().heightIn(min=hero)) {
+                GlassNavigation(settings, kids = false, category = null,
+                    series = null, first = null, choose = {}, guide = demo, welcome = true)
+                Column(Modifier.padding(horizontal=edge).widthIn(max=if(tight) 560.dp else if(compact) 510.dp else 700.dp).padding(top=if(tight) 10.dp else if(compact) 20.dp else 37.dp,bottom=if(tight) 14.dp else 24.dp)) {
                     Copy("Start watching", if(tight) 35 else if (compact) 46 else 68, weight = FontWeight.SemiBold, tracking = -1.9f)
-                    Copy(if(tight) "Add your playlist or try the demo." else "Choose your playlist below or explore the guide with open films from Blender Studio.",
+                    Copy(if(tight) "Add your playlist or try the demo." else "Add your playlist or try the TV guide with sample channels. The demo won’t save a playlist.",
                         if (compact) 17 else 21, Modifier.widthIn(max = if (compact) 380.dp else 514.dp).padding(top = 12.dp),
                         colour = Mist, lines = 3)
                     FlowRow(Modifier.padding(top=if(tight) 12.dp else if(compact) 18.dp else 28.dp), horizontalArrangement=Arrangement.spacedBy(13.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Pill(if (starting) "Opening…" else "Watch demo", Icons.Rounded.PlayArrow, true, compact, Modifier.testTag("welcome_demo"), demo)
+                        Pill("Watch demo", Icons.Rounded.PlayArrow, true, compact, Modifier.testTag("welcome_demo"), demo)
                         Pill("Restore or sync", Icons.Rounded.Restore, small = compact, modifier = Modifier.testTag("colossus_restore")) { restoring = true }
                     }
                     if (!restoring) note?.let { Copy(it, 15, Modifier.padding(top = 10.dp), lines = 2) }
                 }
             }
-            }
-            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Midnight, Color(0xff112778), Color(0xff26145d))))
+            Column(Modifier.fillMaxWidth()
                 .heightIn(min = (height - hero).coerceAtLeast(0.dp)).padding(horizontal = edge).padding(bottom = 24.dp)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 8.dp else 13.dp), verticalAlignment = Alignment.CenterVertically) {
                     Copy(t("Add playlist"), if (compact) 22 else 28, Modifier.weight(1f), FontWeight.Medium)
@@ -112,7 +100,7 @@ internal fun GlassWelcome(first: FocusRequester, starting: Boolean, demo: () -> 
 internal fun SubscriptionSetup(series: Boolean) {
     val nav = LocalNavigator.current
     val tablet = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET
-    Column(Modifier.fillMaxSize().background(GlassBackdrop).verticalScroll(rememberScrollState()).padding(24.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!tablet) TabletBack { nav.back() }
         Copy(if (series) "TV Series" else "Movies",30)

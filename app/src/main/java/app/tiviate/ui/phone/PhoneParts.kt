@@ -288,9 +288,9 @@ fun ViewChips(
             val nav = LocalNavigator.current
             val kids by app.tiviate.ui.LocalGraph.current.profiles.kidsOn.collectAsState(initial = true)
             if (!kids) {
-                Pill("TV Series", false, Modifier.testTag("phone_series")) { nav.library(true) }
                 Pill(t("Movies"), false, Modifier.testTag("phone_movies")) { nav.library(false) }
-                Pill("Online Sources", false, Modifier.testTag("phone_online_sources")) { nav.push(Screen.OnlineSources) }
+                Pill("TV Series", false, Modifier.testTag("phone_series")) { nav.library(true) }
+                Pill("Streaming", false, Modifier.testTag("phone_online_sources")) { nav.push(Screen.OnlineSources) }
             }
             actions.forEach { a -> Pill(a.label, false, Modifier.testTag(a.tag), onClick = a.onClick) }
         }

@@ -104,6 +104,12 @@ fun AppRoot() {
     }
 
     LaunchedEffect(Unit) {
+        if (graph.demo) {
+            // The demo has already built its sample guide. No device sync or scheduled imports.
+            nav.replaceAll(Screen.Home)
+            nav.push(Screen.Guide)
+            return@LaunchedEffect
+        }
         val opening = graph.openChannel.value != null // started from a channel on the TV home screen
         val playlists = graph.db.playlists().all()
         if (playlists.isEmpty()) {
@@ -280,7 +286,7 @@ fun AppRoot() {
             }
             // Tiviate closed with a crash last time: offer to send the report, once (an imd-tv idea, 0.7.4).
             val appContext = androidx.compose.ui.platform.LocalContext.current
-            var crashOffer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(app.tiviate.data.Logs.lastCrash(appContext.filesDir) != null) }
+            var crashOffer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!graph.demo && app.tiviate.data.Logs.lastCrash(appContext.filesDir) != null) }
             // "Send crash and problem reports automatically" (Settings → About): no question, the report goes by itself.
             LaunchedEffect(Unit) {
                 if (crashOffer && app.tiviate.data.Reports.available && graph.settings.settings.first().autoCrashReports) {
@@ -386,7 +392,13 @@ fun AppRoot() {
                 Screen.SideMenu -> app.tiviate.ui.organise.SideMenuScreen()
                 Screen.LeagueOrder -> app.tiviate.ui.organise.LeagueOrderScreen()
                 Screen.RemoteButtonSettings -> app.tiviate.ui.organise.RemoteButtonsScreen()
-                Screen.Settings -> SettingsScreen(playInSettings)
+                Screen.Settings -> if (graph.demo) {
+                    // Backups, scheduled tasks and real playlist edits belong to the main activity.
+                    LaunchedEffect(Unit) {
+                        android.widget.Toast.makeText(context, "Exit the demo to change settings.", android.widget.Toast.LENGTH_SHORT).show()
+                        nav.back()
+                    }
+                } else SettingsScreen(playInSettings)
                 is Screen.Library -> Kept(screen) { app.tiviate.ui.library.LibraryScreen(screen.series) }
                 is Screen.Person -> app.tiviate.ui.library.PersonScreen(screen.playlistId, screen.personId)
                 is Screen.LibraryAll -> Kept(screen) { app.tiviate.ui.library.LibraryAllScreen(screen.series, screen.category, screen.all, screen.newest) }

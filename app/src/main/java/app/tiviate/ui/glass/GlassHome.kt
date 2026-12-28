@@ -2,11 +2,8 @@
 package app.tiviate.ui.glass
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -21,14 +18,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,7 +33,6 @@ import app.tiviate.data.db.ChannelEntity
 import app.tiviate.data.db.ProgrammeEntity
 import app.tiviate.ui.*
 import app.tiviate.ui.components.*
-import app.tiviate.ui.theme.ThemeState
 import kotlinx.coroutines.launch
 
 private data class CoverKey(val genre: Int, val url: String?)
@@ -154,16 +146,13 @@ internal fun GlassHome() {
                 .let { if (small) minOf(it, (height - 220.dp).coerceAtLeast(265.dp)) else it }
             val gap = if (small) 13.dp else 18.dp
             val card = (width * .204f).coerceIn(192.dp, 342.dp)
+            if (!HomeBackdrop(s)) {
+                val art = cover(channel, live)
+                ScreenArtwork(art.genre, art.url, Modifier.testTag("home_artwork"))
+            }
             // Keep the scroll container below the fixed header so both focus regions have distinct bounds.
             Column(Modifier.fillMaxSize().padding(top = header).verticalScroll(scroller)) {
                 Box(Modifier.fillMaxWidth().height(depth - header)) {
-                    Crossfade(cover(channel, live), animationSpec = tween(if (ThemeState.animations) 300 else 0),
-                        modifier = Modifier.matchParentSize(), label = "Programme cover") { art ->
-                        Box(Modifier.fillMaxSize()) {
-                            Cover(art.genre, art.url, Modifier.fillMaxSize(), wide = true)
-                            HeroShade()
-                        }
-                    }
                     Column(Modifier.align(Alignment.CenterStart).padding(start = edge).width(if (width < 820.dp) width * .86f else width * .54f),
                         verticalArrangement = Arrangement.spacedBy(if (small) 10.dp else 15.dp)) {
                         if (channel != null) {
@@ -205,8 +194,7 @@ internal fun GlassHome() {
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(
-                    listOf(Midnight, Color(0xff0f2580), Color(0xff26145e)))).heightIn(min = (height - depth).coerceAtLeast(0.dp))) {
+                Column(Modifier.fillMaxWidth().heightIn(min = (height - depth).coerceAtLeast(0.dp))) {
                     if (line.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = edge), verticalAlignment = Alignment.CenterVertically) {
                             Copy(title, if (small) 21 else 27, Modifier.weight(1f), FontWeight.Medium, tracking = -.4f)
@@ -282,79 +270,6 @@ internal fun GlassHome() {
             upcoming = null
             play(c)
         }
-    }
-}
-
-/** The same destinations stay in reach while browsing either half of the IPTV library. */
-@Composable
-internal fun GlassNavigation(
-    s: AppSettings, kids: Boolean, category: Category?, series: Boolean?, first: FocusRequester?,
-    choose: (Category) -> Unit, guide: () -> Unit,
-) {
-    val nav = LocalNavigator.current
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val small = maxWidth < 1100.dp || maxHeight < 680.dp
-        val narrow = maxWidth < 960.dp
-        val edge = maxWidth * (if (narrow) .025f else .047f)
-        Row(Modifier.fillMaxWidth().height(if (small) 63.dp else 86.dp)
-            .onPreviewKeyEvent { event ->
-                val key = event.nativeKeyEvent
-                if (first != null && key.action == android.view.KeyEvent.ACTION_DOWN &&
-                    key.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
-                    first.requestFocus()
-                } else false
-            }
-            .background(Color(0xff041442)).padding(horizontal = edge),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (small) 9.dp else 18.dp)) {
-            if (series != null && LocalFormFactor.current == FormFactor.TABLET) TabletBack { nav.back() }
-            if (!narrow) Wordmark(small) else ColossusMark(Modifier.size(32.dp))
-            val tabs = rememberScrollState()
-            Row(Modifier.weight(1f).drawWithContent {
-                drawContent()
-                val edgeWidth = 30.dp.toPx()
-                val bar = Color(0xff041442)
-                if (tabs.canScrollForward) drawRect(Brush.horizontalGradient(
-                    listOf(Color.Transparent, bar), startX = size.width - edgeWidth, endX = size.width))
-                if (tabs.canScrollBackward) drawRect(Brush.horizontalGradient(
-                    listOf(bar, Color.Transparent), endX = edgeWidth))
-            }.horizontalScroll(tabs), verticalAlignment = Alignment.CenterVertically) {
-                Tab("Live TV", series == null && (category == Category.All || s.favoritesOnly), small) { choose(Category.All) }
-                Tab(t("TV guide"), false, small) { guide() }
-                if (!kids) {
-                    Tab("TV Series", series == true, small) { nav.library(true) }
-                    Tab(t("Movies"), series == false, small) { nav.library(false) }
-                    Tab("Online Sources", false, small) { nav.push(Screen.OnlineSources) }
-                }
-                if (s.showFavoritesGroup && !s.favoritesOnly) Tab(t("Favourites"), category == Category.Favorites, small) { choose(Category.Favorites) }
-                if (!kids) {
-                    Tab(t("Recordings"), false, small) { nav.push(Screen.Recordings) }
-                    Tab(t("Multi-view"), false, small) { nav.push(Screen.MultiView) }
-                }
-                if (s.showSports) Tab(t("Sports"), false, small) { nav.push(Screen.Sports) }
-            }
-            Utility(Icons.Rounded.Search, t("Search")) { nav.push(Screen.Search) }
-            if (!kids) Utility(Icons.Rounded.Settings, t("Settings")) { nav.push(Screen.Settings) }
-            if (!narrow) Clock(TextStyle(color = Color.White, fontWeight = FontWeight.Medium, fontSize = if (small) 16.sp else 20.sp))
-        }
-    }
-}
-
-@Composable
-private fun Tab(name: String, chosen: Boolean, small: Boolean, click: () -> Unit) {
-    FocusSurface(onClick = click, container = Color.Transparent, focusedContainer = Pane, scale = 1.02f) {
-        Column(Modifier.padding(horizontal = if (small) 12.dp else 17.dp, vertical = 11.dp).width(IntrinsicSize.Max)) {
-            Copy(name, if (small) 16 else 19, weight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                colour = if (chosen) Color.White else Mist)
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth().height(3.dp).background(if (chosen) Color(0xff6eeaff) else Color.Transparent))
-        }
-    }
-}
-
-@Composable
-private fun Utility(icon: ImageVector, label: String, onClick: () -> Unit) {
-    FocusSurface(onClick = onClick, modifier = Modifier.size(44.dp), container = Color.Transparent, focusedContainer = Pane) {
-        Icon(icon, label, Modifier.align(Alignment.Center).size(26.dp), tint = Color.White)
     }
 }
 

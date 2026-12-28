@@ -21,6 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import app.tiviate.data.SyncProgress
+import app.tiviate.data.GuideOutcome
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import app.tiviate.ui.player.focusSoon
 import app.tiviate.ui.LocalGraph
 import app.tiviate.ui.LocalNavigator
 import app.tiviate.ui.Screen
@@ -31,40 +35,45 @@ import kotlinx.coroutines.launch
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
 
-/**
- * Loads the channels, then opens the player straight away; the TV guide keeps loading in the
- * background so the user is watching within seconds.
- */
+/** Keep setup open through import and channel matching. An unavailable guide never loses the playlist. */
 @Composable
 fun SyncingScreen(playlistId: Long, isEdit: Boolean = false) {
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
     var channels by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
+    var attempt by remember(playlistId) { mutableIntStateOf(0) }
+    var guideOnly by remember(playlistId) { mutableStateOf(false) }
+    var progress by remember(playlistId) { mutableStateOf<SyncProgress.Guide?>(null) }
+    var guideIssue by remember(playlistId) { mutableStateOf<GuideOutcome?>(null) }
+    var open by remember(playlistId) { mutableStateOf(false) }
+    val primary = remember { FocusRequester() }
 
     fun correct() {
         if ((nav.current as? Screen.Syncing)?.playlistId != playlistId) return
         if (!isEdit) graph.appScope.launch { graph.playlists.delete(playlistId) }
         nav.back()
     }
-    androidx.activity.compose.BackHandler(enabled = failure != null) { correct() }
+    androidx.activity.compose.BackHandler(enabled = !open) { correct() }
     val form = app.tiviate.ui.LocalFormFactor.current
     val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
-    LaunchedEffect(attempt) {
+    LaunchedEffect(playlistId, attempt) {
         failure = null
-        val opened = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        graph.appScope.launch {
-            graph.playlists.sync(playlistId).collect { p ->
-                when (p) {
-                    is SyncProgress.Channels -> channels = p.count
-                    is SyncProgress.Guide -> opened.complete(true)
-                    is SyncProgress.Failed -> if (!opened.isCompleted) { failure = p.message; opened.complete(false) }
-                    SyncProgress.Done -> opened.complete(true)
+        guideIssue = null
+        progress = if (guideOnly) SyncProgress.Guide(0, queued = true) else null
+        graph.playlists.sync(playlistId, guideOnly).collect { p ->
+            when (p) {
+                is SyncProgress.Channels -> channels = p.count
+                is SyncProgress.Guide -> progress = p
+                is SyncProgress.Failed -> failure = p.message
+                is SyncProgress.Done -> {
+                    if (p.guide == GuideOutcome.READY) open = true else guideIssue = p.guide
                 }
             }
         }
-        if (opened.await()) {
+    }
+    LaunchedEffect(open) {
+        if (open && (nav.current as? Screen.Syncing)?.playlistId == playlistId) {
             graph.settings.update { it.copy(activePlaylistId = playlistId, lastChannelKey = null, lastGroup = null) }
             graph.player.stop()
             nav.replaceAll(Screen.Player)
@@ -81,7 +90,41 @@ fun SyncingScreen(playlistId: Long, isEdit: Boolean = false) {
         verticalArrangement = Arrangement.Center,
     ) {
         val f = failure
-        if (f == null) {
+        val issue = guideIssue
+        val g = progress
+        if (issue != null) {
+            val note = when (issue) {
+                GuideOutcome.NO_SOURCE -> "This playlist has no guide source. You can add one in Settings."
+                GuideOutcome.EMPTY -> "The guide returned no programmes for this playlist."
+                GuideOutcome.UNMATCHED -> "No current or upcoming programmes matched these channels."
+                else -> "The guide update failed. Any previously saved listings are still available."
+            }
+            Text("Channels loaded", style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
+            Text(note, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
+                modifier = Modifier.padding(vertical = 20.dp).testTag("guide_import_notice"))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ActionButton("Continue", onClick = { open = true }, modifier = Modifier.focusRequester(primary),
+                    primary = true, tag = "continue_without_guide")
+                if (issue != GuideOutcome.NO_SOURCE) ActionButton("Retry guide", onClick = {
+                    guideOnly = true
+                    attempt++
+                }, tag = "retry_guide")
+                ActionButton(t("Change details"), onClick = ::correct)
+            }
+            LaunchedEffect(issue) { focusSoon(primary) }
+        } else if (g != null && f == null) {
+            val count = g.programmes
+            val percent = g.percent?.let { "  ·  $it%" }.orEmpty()
+            val status = when {
+                g.queued -> "Waiting for the current guide update…"
+                count > 0 -> "$count programmes$percent"
+                else -> "Reading programme listings…$percent"
+            }
+            Text("Loading TV Guide…", style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.testTag("syncing_guide"))
+            Text("$channels channels  ·  $status", style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize),
+                modifier = Modifier.padding(top = 10.dp))
+        } else if (f == null) {
             Text(t("Loading your channels…"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
             Text(if (channels > 0) tf("%d channels so far", channels) else t("Connecting to your provider"), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize), modifier = Modifier.padding(top = 10.dp))
         } else {

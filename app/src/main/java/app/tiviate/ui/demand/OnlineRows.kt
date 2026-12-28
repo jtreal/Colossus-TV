@@ -104,12 +104,14 @@ internal fun HomeOnline(profile:Long,edge:androidx.compose.ui.unit.Dp) {
     val history=watchRows(profile)
     var data by remember {mutableStateOf(Shelf())}
     LaunchedEffect(here) {if(here) data=runCatching {ShelfStore(ctx).load()}.getOrDefault(Shelf())}
-    val present=data.sources.filter{it.enabled}.map{it.id}+providers.map{it.id}.filterNot{it in data.disabled}
+    val options = remember(here) { ViewingOptions.load(ctx) }
+    val present = data.sources.filter { it.enabled }.map { it.id } + providers.map { it.id }.filterNot { it in data.disabled } +
+        listOfNotNull(DiscoveryFeed.REANIME.id.takeIf { options.discovery && it !in data.disabled })
     val resume=history.filter{it.pos>0 && !it.done && it.ref.source in present}.take(12).map{it.ref}
     val api=remember(data.proxy){Sources(ctx,graph.http,data.proxy)}
     val recent=rememberRecent(api,data.sources,here)
     if(resume.isNotEmpty() || recent.isNotEmpty()) {
-        val art=rememberOnlineArt(api,remember { ViewingOptions.load(ctx).lowMemory },data.sources)
+        val art=rememberOnlineArt(api,options.lowMemory,data.sources)
         val select:(Title)->Unit={ref-> nav.onlineTarget=ref; nav.push(Screen.OnlineSources)}
         Column(Modifier.fillMaxWidth().padding(horizontal=edge,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             val map=history.associateBy{it.ref.key}

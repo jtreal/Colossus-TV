@@ -17,6 +17,22 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SettingsTest {
 
+    @Test
+    fun compactGuideIsTheDefaultAndAnUpgradeDoesNotReapplyOtherChoices() = runBlocking {
+        val store = SettingsStore.temporary()
+        assertTrue(AppSettings().guideSmallPreview)
+        assertTrue(store.settings.first().guideSmallPreview)
+        store.importRaw(mapOf("defaults_version" to 1, "guide_small_preview" to false, "downloads" to false))
+        store.turnOnNewDefaults()
+        val upgraded = store.settings.first()
+        assertTrue(upgraded.guideSmallPreview)
+        assertFalse(upgraded.downloads)
+        assertNull(upgraded.guideFontSize)
+        store.update { it.copy(guideSmallPreview = false) }
+        store.turnOnNewDefaults()
+        assertFalse(store.settings.first().guideSmallPreview)
+    }
+
     /** Reddit (n8th8n): what suits one box's decoders and speakers stays on it when devices sync; a backup keeps it. */
     @Test
     fun playbackHardwareSettingsStayOnTheirDevice() {

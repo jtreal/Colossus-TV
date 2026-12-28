@@ -73,7 +73,27 @@ class Navigator(initial: Screen) {
     /** Movies and TV Series are siblings. Switching sections must not stack up Back presses. */
     fun library(series: Boolean) {
         val target = Screen.Library(series)
-        if (current is Screen.Library) stack[stack.lastIndex] = target else push(target)
+        openSection(target)
+    }
+
+    fun streaming() = openSection(Screen.OnlineSources)
+
+    private fun openSection(target: Screen) {
+        if (current is Screen.Library || current == Screen.OnlineSources) stack[stack.lastIndex] = target
+        else push(target)
+    }
+
+    /** Keep Home → Guide → Player reversible without stacking duplicate guide/player pairs. */
+    internal fun openGuidePlayer() {
+        when (previous) {
+            Screen.Player -> back()
+            Screen.Home -> push(Screen.Player)
+            else -> { back(); push(Screen.Player) }
+        }
+    }
+
+    internal fun showLiveGuide() {
+        if (previous == Screen.Guide) back() else push(Screen.Guide)
     }
 
     fun push(screen: Screen) {

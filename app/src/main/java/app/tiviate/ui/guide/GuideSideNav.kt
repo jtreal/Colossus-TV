@@ -417,12 +417,12 @@ fun NavRail(
         onPlaylists?.let { add(RailEntryRow(Icons.Rounded.PlaylistPlay, playlistName ?: t("Playlists"), "rail_playlists", it)) }
         for (tag in order) {
             if (tag !in kept && tag in hidden) continue
-            movable[tag]?.let { add(it) }
             if (tag == "rail_library" && onLibrary != null) {
                 add(RailEntryRow(Icons.Rounded.Movie, t("Movies"), "rail_movies", { onLibrary(false) }, selected = here == RailItem.LIBRARY && !seriesSelected))
             }
+            movable[tag]?.let { add(it) }
             if (tag == "rail_library" && onOnlineSources != null) {
-                add(RailEntryRow(Icons.Rounded.Public, "Online Sources", "rail_online", onOnlineSources))
+                add(RailEntryRow(Icons.Rounded.Public, "Streaming", "rail_online", onOnlineSources))
             }
         }
     }

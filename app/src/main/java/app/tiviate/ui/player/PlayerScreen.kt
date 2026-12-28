@@ -195,7 +195,10 @@ fun PlayerScreen() {
 
     // The TV guide, or the channel list when the viewer turned the guide off.
     // Opened from the video (Right, the Guide key, a card or button): Back in the guide comes back here (GitHub #63).
-    fun showGuide() { app.tiviate.ui.guide.GuideLaunch.fromVideo = true; nav.push(Screen.Guide) }
+    fun showGuide() {
+        app.tiviate.ui.guide.GuideLaunch.fromVideo = nav.previous != Screen.Guide
+        nav.showLiveGuide()
+    }
     fun openGuide() { if (settings.guideScreen) showGuide() else openPanel(categories = false) }
 
     // The player options: the cards in the options row, and the actions remote buttons can be given (Settings → Remote buttons).
@@ -440,7 +443,7 @@ fun PlayerScreen() {
                 return true
             }
             AndroidKeyEvent.KEYCODE_LAST_CHANNEL -> { if (down) vm.previousChannel(); return true }
-            AndroidKeyEvent.KEYCODE_MEDIA_STOP -> { if (down) { graph.player.stop(); if (settings.guideScreen) nav.push(Screen.Guide) }; return true }
+            AndroidKeyEvent.KEYCODE_MEDIA_STOP -> { if (down) { graph.player.stop(); if (settings.guideScreen) nav.showLiveGuide() }; return true }
             AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_GUIDE, AndroidKeyEvent.KEYCODE_TV_INPUT -> {
                 val right = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
                 when {
@@ -551,7 +554,7 @@ fun PlayerScreen() {
             phoneFullscreen -> leaveFullscreen()
             // Sports Mode: Sports is the home Back returns to.
             app.tiviate.ui.search.SportsMode.on -> nav.push(Screen.Sports)
-            nav.previous == Screen.Home -> nav.back()
+            nav.previous == Screen.Home || nav.previous == Screen.Guide -> nav.back()
             settings.guideScreen -> nav.push(Screen.Guide)
             !settings.confirmExit || SystemClock.uptimeMillis() - lastBackAt < 2_000 -> (context as? Activity)?.finish()
             else -> {

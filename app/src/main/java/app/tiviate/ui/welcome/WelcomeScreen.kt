@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Public
@@ -74,7 +75,6 @@ import app.tiviate.ui.components.ActionButton
 import app.tiviate.ui.components.FocusSurface
 import app.tiviate.ui.t
 import app.tiviate.ui.theme.Tokens
-import kotlinx.coroutines.launch
 
 /** The first screen: pick how the provider's playlist comes in, or restore a backup (design 1, "Expressive split"). */
 @Composable
@@ -107,24 +107,13 @@ fun WelcomeScreen() {
     }
     if (browsing) BackupBrowserDialog({ browsing = false; graph.restoreRequest.value = it }, { browsing = false }) { browsing = false; openPicker() }
     // Colossus TV: the tablet's landing page is usable in split screen and with a D-pad.
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var more by remember { mutableStateOf(false) }
-    var starting by remember { mutableStateOf(false) }
     val demo = {
-        if (!starting) {
-            starting = true
-            scope.launch {
-                try {
-                    nav.push(Screen.Syncing(graph.playlists.addDemo(t("Demo: free open movies"))))
-                } catch (e: java.io.IOException) {
-                    note = "Could not open the demo. Please try again."
-                } finally { starting = false }
-            }
-        }
+        context.startActivity(android.content.Intent(context, app.tiviate.DemoActivity::class.java))
     }
     val config = LocalConfiguration.current
     if (config.screenWidthDp >= 800 && config.screenWidthDp > config.screenHeightDp) {
-        app.tiviate.ui.glass.GlassWelcome(first, starting, demo, note, restore)
+        app.tiviate.ui.glass.GlassWelcome(first, demo, note, restore)
         LaunchedEffect(Unit) { if (onTv) runCatching { first.requestFocus() } }
         return
     }
@@ -134,11 +123,13 @@ fun WelcomeScreen() {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            ActionButton("TV Series", { nav.library(true) }, Modifier.heightIn(min = 52.dp),
-                tag = "tv_series", icon = Icons.Rounded.Tv)
+            ActionButton("TV Guide", demo, Modifier.heightIn(min = 52.dp),
+                tag = "tv_guide", icon = Icons.Rounded.CalendarMonth)
             ActionButton(t("Movies"), { nav.library(false) }, Modifier.heightIn(min = 52.dp),
                 tag = "movies", icon = Icons.Rounded.Movie)
-            ActionButton("Online Sources", { nav.push(Screen.OnlineSources) }, Modifier.heightIn(min = 52.dp),
+            ActionButton("TV Series", { nav.library(true) }, Modifier.heightIn(min = 52.dp),
+                tag = "tv_series", icon = Icons.Rounded.Tv)
+            ActionButton("Streaming", { nav.push(Screen.OnlineSources) }, Modifier.heightIn(min = 52.dp),
                 tag = "online_sources", icon = Icons.Rounded.Public)
         }
         Text(t("Add playlist"), style = TextStyle(color = Tokens.Text, fontSize = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp))
@@ -171,7 +162,7 @@ fun WelcomeScreen() {
                         Text("Try the TV guide", style=TextStyle(color=Tokens.Text,fontSize=24.sp,fontWeight=FontWeight.SemiBold))
                         Text("Preview it with open films by Blender Studio.",style=TextStyle(color=Tokens.TextSecondary,fontSize=15.sp))
                     }
-                    ActionButton(if(starting) "Opening…" else "Watch demo", { demo() }, tag="welcome_demo",icon=Icons.Rounded.PlayCircle)
+                    ActionButton("Watch demo", demo, tag="welcome_demo",icon=Icons.Rounded.PlayCircle)
                 }
             }
         }

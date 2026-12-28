@@ -26,14 +26,17 @@ import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
 
 /** Hand-wired app-wide dependencies. Created once by [TiviateApp]; everything is lazy so startup stays cheap. */
-class AppGraph(context: Context) {
+class AppGraph(context: Context, internal val demo: Boolean = false) {
     private val appContext = context.applicationContext
 
-    val db: TiviateDatabase by lazy { TiviateDatabase.create(appContext) }
+    val db: TiviateDatabase by lazy {
+        if (demo) androidx.room.Room.inMemoryDatabaseBuilder(appContext, TiviateDatabase::class.java).build()
+        else TiviateDatabase.create(appContext)
+    }
     val http: OkHttpClient by lazy { HttpClients.create() }
     /** Sync between devices (Settings → Sync). */
     val deviceSync: app.tiviate.data.backup.DeviceSyncManager by lazy { app.tiviate.data.backup.DeviceSyncManager(this, appContext) }
-    val settings: SettingsStore by lazy { SettingsStore.create(appContext) }
+    val settings: SettingsStore by lazy { if (demo) SettingsStore.temporary() else SettingsStore.create(appContext) }
     val appScope: CoroutineScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
             // e.g. storage full while saving watch history: log it, keep playing.
@@ -73,7 +76,7 @@ class AppGraph(context: Context) {
     /** AI subtitles: text subtitles translated by the viewer's AI service (Settings → AI assistant, off by default). */
     val subtitleTranslator: app.tiviate.data.ai.SubtitleTranslator by lazy { app.tiviate.data.ai.SubtitleTranslator(this) }
 
-    init { hookLiveCaptions() }
+    init { if (!demo) hookLiveCaptions() }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun hookLiveCaptions() { app.tiviate.data.ai.LiveCaptions.graph = this }
@@ -92,6 +95,8 @@ class AppGraph(context: Context) {
     val stalker: app.tiviate.data.stalker.StalkerPortal by lazy { app.tiviate.data.stalker.StalkerPortal(http) }
 
     val player: PlayerController by lazy {
+        // The preview must not replace the main app's global provider callbacks.
+        if (demo) return@lazy PlayerController(appContext, http, settings, channels, appScope)
         app.tiviate.data.stalker.StalkerLinks.resolve = { link ->
             app.tiviate.data.stalker.StalkerLinks.link(link)?.let { l ->
                 val p = kotlinx.coroutines.runBlocking { db.playlists().get(l.playlistId) }

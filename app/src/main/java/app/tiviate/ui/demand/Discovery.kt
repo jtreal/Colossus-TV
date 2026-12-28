@@ -2,6 +2,14 @@
 package app.tiviate.ui.demand
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import app.tiviate.ui.FormFactor
+import app.tiviate.ui.LocalFormFactor
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,6 +89,54 @@ internal fun FeaturedAnime(item: Title, source: Source, visit: Visit, dub: Boole
     }
 }
 
+/** Keep D-pad focus immediate. Only the visible banner observes changes in the selection. */
+@Composable
+internal fun settledTitle(selection: State<Title?>, initial: Title, scroll: LazyListState, index: Int): Title {
+    if (LocalFormFactor.current != FormFactor.TV) return selection.value ?: initial
+    var banner by remember(selection) { mutableStateOf(selection.value ?: initial) }
+    // LazyColumn may keep the banner composed above the viewport. Don't fetch or decode
+    // new artwork for an offscreen banner. Resume with the last focus when it reappears.
+    val visible by remember(scroll, index) { derivedStateOf { scroll.firstVisibleItemIndex <= index } }
+    if (visible) {
+        val focused = selection.value ?: initial
+        LaunchedEffect(focused) {
+            if (focused != banner) {
+                delay(180)
+                banner = focused
+            }
+        }
+    }
+    return banner
+}
+
+/** TV needs a visible cursor, not a series of scale and colour animations for every repeat. */
+@Composable
+private fun PosterButton(modifier: Modifier, item: Title, select: (Title) -> Unit, open: (Title) -> Unit,
+                         content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(13.dp)
+    if (LocalFormFactor.current != FormFactor.TV) {
+        FocusSurface(onClick = { open(item) }, modifier = modifier
+            .onFocusChanged { if (it.hasFocus) select(item) }, container = Midnight,
+            shape = shape, scale = 1.04f) { content() }
+        return
+    }
+    // Read focus only while drawing. The poster, labels and neighbouring rows stay composed.
+    val focused = remember { mutableStateOf(false) }
+    Box(modifier.onFocusChanged {
+        focused.value = it.isFocused
+        if (it.isFocused) select(item)
+    }.clip(shape).drawWithContent {
+        val active = focused.value
+        drawRect(if (active) Color(0xff205db5) else Midnight)
+        drawContent()
+        if (active) {
+            val w = 3.dp.toPx()
+            drawRoundRect(Color(0xff83d9ff), Offset(w/2, w/2), Size(size.width-w, size.height-w),
+                CornerRadius(13.dp.toPx()-w/2), style = Stroke(w))
+        }
+    }.clickable(interactionSource = null, indication = null) { open(item) }) { content() }
+}
+
 @Composable
 internal fun DiscoveryRow(label: String, titles: List<Title>, loader: ImageLoader, select: (Title) -> Unit,
                           open: (Title) -> Unit, target: String? = null, focus: FocusRequester? = null,
@@ -98,9 +154,7 @@ internal fun DiscoveryRow(label: String, titles: List<Title>, loader: ImageLoade
         LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(5.dp, 6.dp)) {
             itemsIndexed(titles, key = { _, it -> it.key }) { i, item ->
                 val entry = if (focus != null && i == index) Modifier.focusRequester(focus) else Modifier
-                FocusSurface(onClick = { open(item) }, modifier = entry.width(146.dp)
-                    .onFocusChanged { if (it.hasFocus) select(item) }, container = Midnight,
-                    shape = RoundedCornerShape(13.dp), scale = 1.04f) {
+                PosterButton(entry.width(146.dp), item, select, open) {
                     Column {
                         Box(Modifier.fillMaxWidth().height(193.dp)) {
                             ProviderPoster(item.image, loader)
@@ -123,7 +177,7 @@ internal fun ProviderGallery(source: Source, visit: Visit, titles: List<Title>, 
     val rows = remember(titles) { titles.filter { it.kind == "show" }.chunked(12) }
     if (rows.isEmpty()) return
     val first = remember(titles) { titles.find { it.key == positions.galleryCard && it.kind == "show" } ?: rows.first().first() }
-    var selected by remember(titles) { mutableStateOf(first) }
+    val selected = remember(titles) { mutableStateOf<Title?>(first) }
     val focus = remember(titles) { FocusRequester() }
     val rowIndex = rows.indexOfFirst { first in it }
     val scroll = rememberLazyListState(if (rowIndex > 0) rowIndex + 1 else 0)
@@ -136,11 +190,11 @@ internal fun ProviderGallery(source: Source, visit: Visit, titles: List<Title>, 
         open(item)
     }
     LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { FeaturedAnime(selected, source, visit, dub, loader, compact, ::choose) }
+        item { FeaturedAnime(settledTitle(selected, first, scroll, 0), source, visit, dub, loader, compact, ::choose) }
         itemsIndexed(rows) { index, row ->
             val name = if (latest) "Latest" else "Popular"
             val label = if (rows.size == 1) name else "$name   ·   ${index * 12 + 1}–${index * 12 + row.size}"
-            DiscoveryRow(label, row, loader, { selected = it }, ::choose, first.key, focus.takeIf { index == rowIndex })
+            DiscoveryRow(label, row, loader, { selected.value = it }, ::choose, first.key, focus.takeIf { index == rowIndex })
         }
         titles.lastOrNull()?.takeIf { it.kind == "more" }?.let { more ->
             item { Pill("Next page", Icons.Rounded.ChevronRight, small = true) { open(more) } }

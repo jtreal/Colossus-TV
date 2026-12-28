@@ -55,9 +55,9 @@ internal fun ColossusRail(
         RailKey(Icons.Rounded.LiveTv, t("Groups"), !favourite, onGroups)
         if(allowGroups) RailKey(Icons.Rounded.Star, t("Favourites"), favourite, onStars)
         if (!kids) {
-            RailKey(Icons.Rounded.Tv, "TV Series", false) { nav.library(true) }
             RailKey(Icons.Rounded.Movie, t("Movies"), false) { nav.library(false) }
-            RailKey(Icons.Rounded.Public, "Online Sources", false) { nav.push(Screen.OnlineSources) }
+            RailKey(Icons.Rounded.Tv, "TV Series", false) { nav.library(true) }
+            RailKey(Icons.Rounded.Public, "Streaming", false) { nav.push(Screen.OnlineSources) }
             RailKey(Icons.Rounded.GridView, t("Multi-view"), false) { nav.push(Screen.MultiView) }
             RailKey(Icons.Rounded.VideoLibrary, t("Recordings"), false) { nav.push(Screen.Recordings) }
             RailKey(Icons.Rounded.PlaylistAdd, t("Playlists"), false) {

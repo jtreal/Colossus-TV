@@ -65,7 +65,7 @@ fun UpdateDialog(release: Release, onClose: () -> Unit) {
                 Text(plainNotes(release.notes), maxLines = 8, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
             }
             progress?.let { p ->
-                Text(tf("Downloading… %d%%", p), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
+                Text(if (p == 100) "Preparing update…" else tf("Downloading… %d%%", p), style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize))
                 ProgressLine(p / 100f, Modifier.fillMaxWidth())
             }
             message?.let { Text(it, style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize)) }

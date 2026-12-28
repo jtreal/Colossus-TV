@@ -1819,7 +1819,7 @@ private object HlsIgnoringPlaylistCodecs : androidx.media3.exoplayer.hls.HlsExtr
  * through that until the watchdog starts over, every 20 s, with no error. VLC never asks for the end.
  */
 @OptIn(UnstableApi::class)
-private class LengthUnknown(private val upstream: androidx.media3.datasource.DataSource) : androidx.media3.datasource.DataSource by upstream {
+internal class LengthUnknown(private val upstream: androidx.media3.datasource.DataSource) : androidx.media3.datasource.DataSource by upstream {
     override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
         upstream.open(dataSpec)
         return C.LENGTH_UNSET.toLong()

@@ -1,12 +1,14 @@
 # Colossus TV privacy
 
-Updated 27 December 2026 for Colossus TV 1.4.4.
+Updated 28 December 2026 for Colossus TV 1.4.5.
 
 ## Playlists and viewing
 
 The app stores your playlists, provider settings, preferences, favourites, viewing history and guide data on the device. Your provider receives requests for listings, artwork, streams and authentication. It can see your IP address and which items you request. A playlist can point to other hosts. Background refresh and scheduled recordings can contact those hosts when the app is closed. Some providers use unencrypted HTTP. Prefer HTTPS where available.
 
-Choosing **Watch demo** adds Blender Foundation film links and artwork served by Mux, Blender and the Internet Archive. Those services receive requests directly from the device. Remove the demo playlist to stop its updates.
+When the TV guide is idle, pausing on a live channel can briefly open its stream to fetch a muted still. The provider receives a playback request and may count it against your connection limit. Stills are cached in memory. To disable these requests, turn off **Channel stills** in **Settings → Appearance → TV guide**.
+
+Choosing **Watch demo** opens a temporary guide with Blender Foundation films and artwork served by third parties. Those services receive requests directly from the device. The demo keeps its playlist and guide in memory for the session.
 
 ## Network diagnostics
 
@@ -18,17 +20,17 @@ Treat exported backups as private. They can include playlist addresses, account 
 
 The shared Tiviate sync-code server and developer report relay are disabled. **Send logs** opens Android's share menu. Check the text for private information before sending it to anyone.
 
-## Online Sources
+## Streaming (formerly Online Sources)
 
 Your source addresses, bookmarks and Jellyfin session tokens are stored locally with an Android Keystore key. The player sends login details directly to the Jellyfin address you enter and stores the resulting session token without retaining your password. Use HTTPS. HTTP exposes credentials and streams to people who can observe your network. Remove the source to forget the connection on this device. You can revoke the session separately on your Jellyfin server.
 
-Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The Online Sources library is local to the installation and shared between adult profiles.
+Inspecting, browsing and playing from sources contacts those servers and their linked artwork and video hosts. They can see your IP address and requests. Only add sources you trust. The Streaming library is local to the installation and shared between adult profiles.
 
-Online Sources loads listings and public artwork as enabled provider rows come into view. Highlighting a poster may request more details from that provider. Turn off **Show poster rows for other providers** in **Viewing options** to stop automatic previews of the seven original providers. Turn off **Gotaku and Re:ANIME web players** to remove those two services from browsing and search. The directory also supports disabling individual providers.
+Streaming loads listings and public artwork as enabled provider rows come into view. Highlighting a poster may request more details from that provider. Turn off **Show poster rows for other providers** in **Viewing options** to stop automatic previews of the seven original providers. Turn off **Gotaku and Re:ANIME web players** to remove those two services from browsing and search. The directory also supports disabling individual providers.
 
 Choosing a Gotaku or Re:ANIME episode opens the provider’s HTTPS watch page inside Android System WebView. The provider and its embedded services can receive the episode address and playback requests. The site can store first-party cookies and website data on this device. The player blocks pop-ups, third-party cookies, downloads and navigation to other top-level hosts. Colossus does not submit that episode title to other services when you play it.
 
-**Search all** sends your submitted query to enabled online services that support remote search. Sources with local filtering receive catalogue requests. Opening Home or Online Sources can request recent titles from connected Jellyfin servers. Browsing can cache public artwork on disk and keeps authenticated Jellyfin artwork in memory. The optional fallback setting can contact another listed video server for the same episode.
+**Search all** sends your submitted query to enabled online services that support remote search. Sources with local filtering receive catalogue requests. Opening Home or Streaming can request recent titles from connected Jellyfin servers. Browsing can cache public artwork on disk and keeps authenticated Jellyfin artwork in memory. The optional fallback setting can contact another listed video server for the same episode.
 
 Playback history and the download index use device-key encryption. They are separate by profile. The app saves video and subtitle files in its private storage without additional media encryption. Downloads may continue in the background. Removing a source deletes its downloads and history across profiles. If enabled, Jellyfin progress sync sends item identifiers, position and playback state during online playback. It uses the same connected account for every profile. Offline progress stays local.
 

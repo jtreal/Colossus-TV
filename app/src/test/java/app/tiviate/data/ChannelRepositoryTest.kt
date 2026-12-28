@@ -189,6 +189,17 @@ class ChannelRepositoryTest {
     }
 
     @Test
+    fun guideLookupDistinguishesFirstRowFromMissingChannel() = runBlocking {
+        val pid = seed()
+        val first = db.channels().byKey(pid, "A")!!
+        val last = db.channels().byKey(pid, "D")!!
+        assertEquals(0, repo.indexInGroup(pid, Category.All, first))
+        assertEquals(-1, repo.indexInGroup(pid, Category.Group("Sports"), first))
+        assertEquals(2, repo.indexInGroup(pid, Category.Group("News"), last))
+        assertEquals(0, repo.positionOf(pid, Category.Group("Sports"), first))
+    }
+
+    @Test
     fun ftsQueryUsesPrefixTokens() {
         assertEquals("star* sp*", ChannelRepository.ftsQuery("Star  Sp!"))
         assertEquals(null, ChannelRepository.ftsQuery("  ** "))

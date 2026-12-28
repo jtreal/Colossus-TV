@@ -21,7 +21,6 @@ import app.tiviate.core.xtream.XtreamCredentials
 import app.tiviate.data.AppSettings
 import app.tiviate.data.MetaEndpoints
 import app.tiviate.data.Parental
-import app.tiviate.data.PlaylistRepository
 import app.tiviate.data.SettingsStore
 import app.tiviate.data.SportsDay
 import app.tiviate.data.SportsEndpoints
@@ -320,19 +319,23 @@ class Release0928Test {
 
     // ---- Welcome: demo channels ----
 
-    /** The demo playlist comes from the app's own file; its films are on the internet (Blender Foundation), so playing isn't checked here. */
     @Test
-    fun demoChannelsFromTheWelcomeScreenAddAPlaylistOfFiveFilms() {
+    fun demoFromWelcomeNeverRegistersAPlaylist() {
+        val before = runBlocking { graph.db.playlists().all() }
+        val active = runBlocking { graph.settings.settings.first().activePlaylistId }
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        rule.waitUntil(10_000) { exists("welcome_demo") }
-        shot("welcome_demo")
-        rule.onNodeWithTag("welcome_demo").activate()
-        rule.waitUntil(20_000) {
-            runBlocking { graph.db.playlists().all().singleOrNull()?.let { graph.db.channels().allInPlaylist(it.id).size } } == 5
+        repeat(2) {
+            rule.waitUntil(10_000) { exists("welcome_demo") }
+            rule.onNodeWithTag("welcome_demo").activate()
+            rule.waitUntil(10_000) { exists("demo_guide") && exists("guide_screen") }
+            assertEquals(before, runBlocking { graph.db.playlists().all() })
+            Remote.back()
+            rule.waitUntil(10_000) { !exists("guide_screen") }
+            Remote.back()
+            rule.waitUntil(10_000) { exists("welcome_demo") }
+            assertEquals(before, runBlocking { graph.db.playlists().all() })
+            assertEquals(active, runBlocking { graph.settings.settings.first().activePlaylistId })
         }
-        val demo = runBlocking { graph.db.playlists().all() }.single()
-        assertEquals(PlaylistRepository.DEMO_URI, demo.url)
-        assertTrue(runBlocking { graph.db.channels().allInPlaylist(demo.id) }.any { it.name.startsWith("Big Buck Bunny") })
     }
 
     // ---- Own groups across playlists (database v13) ----

@@ -43,6 +43,53 @@ class PlaylistRepositoryTest {
         }
     }
 
+    @Test fun completionWaitsForActiveListingsAndGuideRetryPreservesChannels() = runBlocking {
+        val lists = AtomicInteger()
+        h.routes["/channels"] = {
+            lists.incrementAndGet()
+            text("#EXTM3U\n#EXTINF:-1 tvg-id=\"a\",A\nhttp://example.invalid/a\n")
+        }
+        val repo = h.repo()
+        val id = repo.addM3uUrl("Guide test", h.url("/channels"), h.url("/guide"), null)
+        val events = mutableListOf<SyncProgress>()
+        repo.sync(id).collect { events += it }
+        assertTrue(events.any { it is SyncProgress.Guide })
+        assertEquals(SyncProgress.Done(GuideOutcome.FAILED), events.last())
+        assertEquals(1, h.db.channels().count(id))
+        h.routes["/guide"] = slow {
+            text("""<tv><channel id="a"><display-name>A</display-name></channel>
+                <programme start="20261023113000 +0000" stop="20261023123000 +0000" channel="a">
+                <title>Now</title></programme></tv>""")
+        }
+        events.clear()
+        repo.sync(id, guideOnly = true).collect {
+            if (it is SyncProgress.Done) assertTrue(h.db.channels().hasCurrentOrUpcomingListings(id, h.now))
+            events += it
+        }
+        val updates = events.filterIsInstance<SyncProgress.Guide>()
+        assertTrue(updates.first().queued)
+        assertFalse(updates[1].queued)
+        assertEquals(1, updates.last().programmes)
+        assertEquals(SyncProgress.Done(GuideOutcome.READY), events.last())
+        assertFalse(h.db.channels().hasCurrentOrUpcomingListings(id, h.now + 86400000L))
+        h.now += 3600000L
+        repo.sync(id, guideOnly = true).collect { events += it }
+        assertEquals(SyncProgress.Done(GuideOutcome.UNMATCHED), events.last())
+        assertEquals(1, lists.get())
+    }
+
+    @Test fun absentAndEmptyGuidesStayDistinctFromPlaylistFailure() = runBlocking {
+        h.routes["/list"] = { text("#EXTM3U\n#EXTINF:-1 tvg-id=\"a\",A\nhttp://example.invalid/a\n") }
+        h.routes["/empty"] = { text("""<tv><channel id="a"><display-name>A</display-name></channel></tv>""") }
+        val repo = h.repo()
+        for ((link, outcome) in listOf(null to GuideOutcome.NO_SOURCE, h.url("/empty") to GuideOutcome.EMPTY)) {
+            val id = repo.addM3uUrl("Source", h.url("/list"), link, null)
+            var last: SyncProgress? = null
+            repo.sync(id).collect { last = it }
+            assertEquals(SyncProgress.Done(outcome), last)
+        }
+    }
+
     @Test
     fun overlappingSyncsAndGuideRefreshesRunOneAtATime() = runBlocking {
         h.routes["/list.m3u"] = slow {

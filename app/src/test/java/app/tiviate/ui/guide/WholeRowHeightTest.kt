@@ -10,30 +10,31 @@ class WholeRowHeightTest {
     @Test
     fun fourAndAHalfRowsBecomeFiveSlightlyLowerOnes() {
         // 4.5 rows of 58 dp: five rows of 52.2 dp fit exactly.
-        assertEquals(52.2f, wholeRowHeight(261.dp).value, 0.01f)
+        assertEquals(52.2f, wholeRowHeight(261.dp, usual = 58.dp).value, 0.01f)
     }
 
     @Test
     fun aRowNeverGoesBelow48DpSoOneFewerTallerRowIsUsed() {
-        // 2.07 rows: three would be 40 dp, so two rows of 60 dp.
+        // At 54 dp per row, three would be 40 dp, so two rows of 60 dp.
         assertEquals(60f, wholeRowHeight(120.dp).value, 0.01f)
     }
 
     @Test
     fun anExactFitKeepsTheUsualHeight() {
-        assertEquals(58f, wholeRowHeight((58 * 5).dp).value, 0.01f)
+        assertEquals(54f, wholeRowHeight((54 * 5).dp).value, 0.01f)
+        assertEquals(58f, wholeRowHeight((58 * 5).dp, usual = 58.dp).value, 0.01f)
     }
 
     @Test
     fun biggerTextGetsTallerRows() {
         // Discussion #20 (Skmlog): the largest text, closer to TiviMate's, needs rows it fits in.
-        assertEquals(58f, guideRowHeight(app.tiviate.data.FontSize.SMALL.scale).value, 0.01f)
-        assertEquals(58f, guideRowHeight(app.tiviate.data.FontSize.MEDIUM.scale).value, 0.01f)
-        assertEquals(92.8f, guideRowHeight(app.tiviate.data.FontSize.LARGEST.scale).value, 0.01f)
+        assertEquals(54f, guideRowHeight(app.tiviate.data.FontSize.SMALL.scale).value, 0.01f)
+        assertEquals(54f, guideRowHeight(app.tiviate.data.FontSize.MEDIUM.scale).value, 0.01f)
+        assertEquals(86.4f, guideRowHeight(app.tiviate.data.FontSize.LARGEST.scale).value, 0.01f)
     }
 
     @Test
     fun nothingMeasuredYetKeepsTheUsualHeight() {
-        assertEquals(58f, wholeRowHeight(0.dp).value, 0.01f)
+        assertEquals(54f, wholeRowHeight(0.dp).value, 0.01f)
     }
 }

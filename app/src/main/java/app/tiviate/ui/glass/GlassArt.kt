@@ -1,6 +1,9 @@
 // Colossus TV, 26 December 2026. GPL-3.0.
 package app.tiviate.ui.glass
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +26,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import app.tiviate.R
 import app.tiviate.ui.ColossusMark
+import app.tiviate.ui.theme.ThemeState
 import app.tiviate.ui.components.FocusSurface
 import app.tiviate.ui.components.RemoteImage
 import kotlin.math.roundToInt
@@ -86,6 +90,26 @@ internal fun Cover(genre: Int, url: String?, modifier: Modifier, wide: Boolean =
     }
 }
 
+// Keep the artwork fixed to the viewport as the rows scroll. Only the picture
+// crossfades, so the contrast behind the labels stays constant during a change.
+private val captionShade = Brush.horizontalGradient(
+    0f to Color(0xd9021032), .26f to Color(0xb3041742), .58f to Color(0x3d071b43), .88f to Color.Transparent
+)
+private val rowShade = Brush.verticalGradient(
+    0f to Color(0x44031232), .23f to Color.Transparent, .43f to Color(0x10031636),
+    .57f to Color(0x7005163d), .76f to Color(0x86051435), 1f to Color(0xa0030d29)
+)
+
+@Composable
+internal fun BoxScope.ScreenArtwork(genre: Int = -1, url: String? = null, modifier: Modifier = Modifier) {
+    Crossfade(genre to url, modifier.matchParentSize(),
+        animationSpec = if (ThemeState.animations) tween(280) else snap(), label = "Full screen artwork"
+    ) { (category, image) ->
+        Cover(category, image, Modifier.fillMaxSize(), wide = true)
+    }
+    Box(Modifier.matchParentSize().background(captionShade).background(rowShade))
+}
+
 @Composable
 internal fun HeroShade() {
     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
@@ -101,7 +125,7 @@ internal fun Pill(
     modifier: Modifier = Modifier, action: () -> Unit
 ) {
     val ink = if (primary) Midnight else Color.White
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(12.dp)
     FocusSurface(onClick = action, modifier = modifier.border(1.dp, Color.White.copy(.35f), shape),
         shape = shape, container = if (primary) Color.White else Color(0x66244994),
         focusedContainer = if (primary) Color(0xffc0efff) else Color(0xff154eb7), scale = 1.04f) {

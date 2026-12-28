@@ -59,4 +59,4 @@ object I18n {
 fun t(english: String): String = I18n.t(english)
 
 /** Translates a text with %s / %d placeholders, then fills them in. */
-fun tf(english: String, vararg args: Any?): String = runCatching { I18n.t(english).format(*args) }.getOrDefault(english.format(*args))
+fun tf(english: String, vararg args: Any?): String = runCatching { I18n.t(english).format(*args) }.getOrElse { english.format(*args) }

@@ -214,13 +214,17 @@ class ChannelRepository(
         return db.channels().byId(ids[Math.floorMod(i + if (forward) 1 else -1, ids.size)])
     }
 
+    /** A single ordered lookup gives both membership and the cursor position, including row zero. */
+    internal suspend fun indexInGroup(playlistId: Long, category: Category, channel: ChannelEntity): Int =
+        orderedIds(playlistId, category).indexOf(channel.id)
+
     /** Index of [channel] inside [category]'s list, used to open the channel list on the playing channel. */
     suspend fun positionOf(playlistId: Long, category: Category, channel: ChannelEntity): Int =
-        orderedIds(playlistId, category).indexOf(channel.id).coerceAtLeast(0)
+        indexInGroup(playlistId, category, channel).coerceAtLeast(0)
 
     /** Is [channel] in [category]'s list? ([positionOf] says 0 for a channel that isn't.) */
     suspend fun contains(playlistId: Long, category: Category, channel: ChannelEntity): Boolean =
-        channel.id in orderedIds(playlistId, category)
+        indexInGroup(playlistId, category, channel) >= 0
 
     // ---------------------------------------------------------------- organising
 

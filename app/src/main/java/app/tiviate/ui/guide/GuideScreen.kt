@@ -2,6 +2,15 @@
 package app.tiviate.ui.guide
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag as semanticTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -9,7 +18,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.rounded.PlayCircle
 import app.tiviate.ui.player.backgroundWithHole
 import app.tiviate.ui.player.VideoSlot
 import android.text.format.DateUtils
@@ -34,6 +42,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,8 +57,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -77,10 +88,9 @@ import app.tiviate.ui.components.LongPressDetector
 import app.tiviate.ui.components.Clock
 import app.tiviate.ui.components.FocusSurface
 import app.tiviate.ui.components.ProgressLine
-import app.tiviate.ui.components.formatTime
 import app.tiviate.ui.components.progressOf
 import app.tiviate.ui.components.minutesLeft
-import app.tiviate.ui.components.rememberNow
+import androidx.compose.runtime.mutableLongStateOf
 import app.tiviate.ui.player.VideoSurface
 import app.tiviate.ui.player.categoryLabel
 import app.tiviate.ui.player.focusSoon
@@ -90,14 +100,33 @@ import kotlinx.coroutines.launch
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
 
-@Composable
-fun GuideScreen() {
-    val settings by LocalGraph.current.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
-    GuideTextSize(settings) { GuideScreenBody() }
+/** Spread routine time-label and progress updates over a few display frames.
+ * A change of programme or time window remains atomic with the selection. */
+internal class GuideClock(start: Long) {
+    val header = mutableLongStateOf(start)
+    private val groups = Array(4) { mutableLongStateOf(start) }
+
+    fun rowTime(index: Int): Long = groups[index % groups.size].longValue
+
+    suspend fun advance(time: Long, stagger: Boolean, nextFrame: suspend () -> Unit) {
+        header.longValue = time
+        for (group in groups) {
+            if (stagger) nextFrame()
+            group.longValue = time
+        }
+    }
 }
 
 @Composable
-private fun GuideScreenBody() {
+fun GuideScreen() {
+    val store = LocalGraph.current.settings
+    val settings by store.screenSettings.collectAsStateWithLifecycle(store.latest)
+    GuideTextSize(settings) { GuideScreenBody(settings) }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun GuideScreenBody(settings: AppSettings) {
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
@@ -108,17 +137,25 @@ private fun GuideScreenBody() {
     val category by vm.category.collectAsStateWithLifecycle()
     val groups by vm.groups.collectAsStateWithLifecycle()
     val current by graph.player.current.collectAsStateWithLifecycle()
-    val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
     val reminders = remember(settings.reminders) { app.tiviate.data.Reminders.keys(settings) }
     val recordings by remember { graph.db.recordings().observeActive() }.collectAsStateWithLifecycle(emptyList())
     val items = vm.channels.collectAsLazyPagingItems()
 
-    val now = rememberNow(30_000)
+    // Read the time in the header and rows that display it. A tick should not
+    // rebuild the screen, the input callbacks or the paging collector.
     val tablet = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET
+    val clock = remember { GuideClock(System.currentTimeMillis()) }
+    val now by clock.header
     val state = remember(tablet) {
         GuideState(System.currentTimeMillis(), windowMs = (if (tablet) 3L else 2L) * 3_600_000L)
     }
-    var tick by remember { mutableIntStateOf(0) } // bumps after every GuideState change
+    val changes = remember(state) { mutableIntStateOf(0) }
+    var tick by changes
+    // The time window changes much less often than the cursor. Vertical steps should not
+    // restart programme loading or rebuild the entire guide.
+    val viewStart by remember(state) {
+        derivedStateOf(structuralEqualityPolicy()) { changes.intValue; state.viewStartMs }
+    }
     var initialised by remember(category) { mutableStateOf(false) }
     LaunchedEffect(ready) { if (!ready) initialised = false }
     var details by remember { mutableStateOf<FocusBlock?>(null) }
@@ -160,7 +197,10 @@ private fun GuideScreenBody() {
     var upcoming by remember { mutableStateOf<Pair<app.tiviate.data.db.ChannelEntity, app.tiviate.data.db.ProgrammeEntity>?>(null) }
     val customGroups by vm.customGroups.collectAsStateWithLifecycle()
     FollowCustomGroup(category, customGroups) { vm.selectCategory(it) }
-    val listState = rememberLazyListState()
+    val listState = if (tablet) rememberLazyListState() else rememberLazyListState(
+        prefetchStrategy = remember(scope) { GuideRowPrefetch(scope) }
+    )
+    val stills = remember { GuideStills() }
     val gridFocus = remember { FocusRequester() }
     var browsing by remember { mutableStateOf<Category?>(null) }
 
@@ -177,8 +217,22 @@ private fun GuideScreenBody() {
     }
     // Every start (first open, or back from the TV home screen) refreshes the guide and its preview.
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val logoPx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.roundToPx() }
-    LaunchedEffect(playlist?.id) { playlist?.id?.let { vm.prefetchLogos(appContext, logoPx) } }
+    val logoPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        (if (app.tiviate.ui.theme.ThemeState.bigLogos) 48.dp else 40.dp).roundToPx() * 2
+    }
+    // Warm nearby logos from the existing paging snapshot. Fetching the entire playlist
+    // to take the first 600 allocated thousands of unused channels on every cold open.
+    LaunchedEffect(items, listState, playlist?.id, category, logoPx, tablet) {
+        val batchStart = derivedStateOf(structuralEqualityPolicy()) {
+            (listState.firstVisibleItemIndex / 10 * 10 - 3).coerceAtLeast(0)
+        }
+        snapshotFlow {
+            val start = batchStart.value
+            (start until minOf(items.itemCount, start + 36)).mapNotNull { items.peek(it) }
+        }.collectLatest { batch ->
+            if (batch.isNotEmpty()) app.tiviate.ui.components.prefetchLogos(appContext, batch, logoPx, warmNearby = !tablet)
+        }
+    }
     LifecycleStartEffect(Unit) {
         vm.open(GuideLaunch.startGroup)
         GuideLaunch.startGroup = null
@@ -200,7 +254,9 @@ private fun GuideScreenBody() {
             state.row >= first + fullyVisible -> state.row - fullyVisible + 1
             else -> return
         }
-        scope.launch { listState.scrollToItem(target.coerceAtLeast(0)) }
+        // Scroll during the next measure pass. A forced measure inside the input callback
+        // would lay out the grid twice, once before the selection has even moved.
+        listState.requestScrollToItem(target.coerceAtLeast(0))
     }
 
     // An empty group (no favourites yet, Recent cleared, a group gone after a refresh) still gets the
@@ -225,20 +281,33 @@ private fun GuideScreenBody() {
         if (side == SideNav.GRID) focusSoon(gridFocus) // while browsing groups the focus stays there
     }
 
-    // Load programmes for the rows on screen and the window being shown. Keyed on the rows' guide
-    // links too: after login the guide opens before its data arrives, and channels get linked later.
-    val firstRow = listState.firstVisibleItemIndex
-    val visibleRefs = (firstRow until minOf(firstRow + 12, items.itemCount)).mapNotNull { channelAt(it)?.epgRef }
-    LaunchedEffect(tick, visibleRefs) {
-        vm.ensureProgrammes(visibleRefs, state.viewStartMs, state.viewStartMs + state.windowMs)
+    // Observe movement outside composition. Four-row batches also cover the previous
+    // screen edge and keep new EPG lookups off most vertical navigation steps.
+    LaunchedEffect(vm, items, listState, viewStart, state.windowMs) {
+        snapshotFlow {
+            val first = listState.firstVisibleItemIndex / 4 * 4
+            val size = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(6)
+            val end = minOf(first + size + 10, items.itemCount)
+            ((first - 4).coerceAtLeast(0) until end).mapNotNull { channelAt(it)?.epgRef }
+        }.collect { refs ->
+            vm.ensureProgrammes(refs, viewStart, viewStart + state.windowMs)
+        }
     }
 
-    // When the focused row's programmes arrive after the focus was set, snap onto the real programme.
-    val focusedRowProgrammes = channelAt(state.row)?.epgRef?.let { vm.programmes[it] }
-    LaunchedEffect(focusedRowProgrammes) {
-        if (focusedRowProgrammes != null && state.focused?.programme == null && initialised) {
-            state.focusRow(state.row, focusedRowProgrammes)
-            tick++
+    // Resolve a placeholder if the programmes arrive after the cursor. Observing just that
+    // case avoids subscribing the screen to every row change.
+    LaunchedEffect(state, items, initialised) {
+        if (!initialised) return@LaunchedEffect
+        snapshotFlow {
+            changes.intValue
+            if (state.focused?.programme != null) null
+            else channelAt(state.row)?.epgRef?.let { ref -> vm.programmes[ref]?.let { state.row to it } }
+        }.collect { pending ->
+            if (pending != null && pending.first == state.row && state.focused?.programme == null) {
+                val before = state.focused
+                state.focusRow(state.row, pending.second)
+                if (state.focused != before) tick++
+            }
         }
     }
 
@@ -256,8 +325,15 @@ private fun GuideScreenBody() {
     }
 
     // A guide left open keeps up with the clock (until the viewer moves in time).
-    LaunchedEffect(now) {
-        if (initialised && state.keepUpWith(System.currentTimeMillis(), rowProgrammes(state.row))) tick++
+    LaunchedEffect(state) {
+        while (true) {
+            val time = System.currentTimeMillis()
+            kotlinx.coroutines.delay(30_000L - time % 30_000L)
+            val updated = System.currentTimeMillis()
+            val roll = initialised && state.keepUpWith(updated, rowProgrammes(state.row))
+            if (roll) tick++
+            clock.advance(updated, stagger = !roll && !tablet) { androidx.compose.runtime.withFrameNanos { } }
+        }
     }
 
     // Holding Up/Down steps on its own, faster the longer it is held (same pace as the timeshift
@@ -279,12 +355,13 @@ private fun GuideScreenBody() {
     }
 
     fun fullscreen() {
-        if (nav.previous == Screen.Player) nav.back()
-        else { nav.back(); nav.push(Screen.Player) }
+        vm.leavingForPlayer()
+        nav.openGuidePlayer()
     }
 
     /** OK on [block] of [channel]: what aired plays from the archive, fullscreen (true); otherwise the channel live. */
     fun okOn(channel: app.tiviate.data.db.ChannelEntity, block: FocusBlock?): Boolean {
+        stills.stop()
         val nowMs = System.currentTimeMillis()
         // A programme that already aired plays from the channel's archive (catch-up), fullscreen.
         // (Also where the guide has no information: that half hour of the archive.)
@@ -315,7 +392,8 @@ private fun GuideScreenBody() {
         }
     }
 
-    val listProgrammes = rememberChannelProgrammes(if (listView) listChannel else null, settings.epgPastDays, now, settings.catchupGuess)
+    val listProgrammes = if (listView) rememberChannelProgrammes(listChannel, settings.epgPastDays, now, settings.catchupGuess)
+        else emptyList()
     // The list starts on what is on now and keeps the selected programme in view.
     LaunchedEffect(listProgrammes) {
         if (listView && listIndex < 0 && listProgrammes.isNotEmpty()) {
@@ -424,13 +502,13 @@ private fun GuideScreenBody() {
         when (native.keyCode) {
             // Up on the top row: the tabs above the guide.
             // Up on the top row: the tabs above the guide (GitHub #5); a hold that reaches the top just stops there.
-            AndroidKeyEvent.KEYCODE_DPAD_UP -> if (native.repeatCount == 0) { if (state.row == 0) tabsFocused = true else guideHold.start(-1, scope) }
+            AndroidKeyEvent.KEYCODE_DPAD_UP -> if (native.repeatCount == 0) { if (state.row == 0) tabsFocused = true else guideHold.start(-1, scope); return true }
             AndroidKeyEvent.KEYCODE_DPAD_DOWN -> if (native.repeatCount == 0) {
                 // "Loop lists": Down on the last row goes back to the first (Up on the first stays the tabs' key, GitHub #5).
                 if (settings.wrapLists && rows > 1 && state.row == rows - 1) {
                     state.focusRow(0, rowProgrammes(0))
                     scope.launch { listState.scrollToItem(0) }
-                } else guideHold.start(+1, scope)
+                } else { guideHold.start(+1, scope); return true }
             }
             AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                 visibleRows().let { n -> state.moveRow(-n, rows, rowProgrammes((state.row - n).coerceAtLeast(0))) }
@@ -467,6 +545,7 @@ private fun GuideScreenBody() {
     // "Back opens the menus" (Settings, GitHub #198): Back walks out the way Left goes in, guide → groups → side menu → out.
     val backOut = settings.backThroughMenus
     BackHandler(enabled = LocalScreenActive.current) {
+        stills.stop()
         when {
             upcoming != null -> upcoming = null
             sheet != null -> sheet = null
@@ -477,6 +556,11 @@ private fun GuideScreenBody() {
             listView || tabsFocused -> { listView = false; tabsFocused = false; tick++ }
             // Moved back (or ahead) in time: Back returns to what is on now first.
             !state.followsNow -> { state.backToNow(System.currentTimeMillis(), rowProgrammes(state.row)); tick++ }
+            // A first OK tunes only the preview. Back closes it without discarding the grid cursor.
+            nav.previous == Screen.Home && current != null && !backToVideo -> {
+                graph.player.stop()
+                graph.player.clearScreenResume()
+            }
             backOut -> side = SideNav.GROUPS
             backToVideo || nav.previous is Screen.Library -> nav.back()
             nav.entries.firstOrNull() == Screen.Home -> nav.replaceAll(Screen.Home)
@@ -488,7 +572,7 @@ private fun GuideScreenBody() {
     LaunchedEffect(side) { if (side == SideNav.GRID) vm.rememberGroup() }
 
     // Overlay mode: the guide sits over the full-screen video instead of next to a preview window.
-    if (settings.guideOverlay) {
+    if (settings.guideOverlay && current != null) {
         VideoSlot(settings.displayModeFor(current?.let { "${it.playlistId}:${it.stableKey}" }), settings.zoomPercent, Modifier.fillMaxSize())
     }
     var previewRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -595,51 +679,88 @@ private fun GuideScreenBody() {
             )
             .testTag("guide_screen"),
     ) {
+        // The clock shares the tab bar, leaving the full width below for the preview and synopsis.
+        BoxWithConstraints(Modifier.fillMaxWidth().background(Color(0xb2092050)).testTag("guide_top_bar")) {
+            val wide = maxWidth >= 680.dp
+            val jumps = tablet && !listView && side == SideNav.GRID
+            val inline = maxWidth >= 760.dp
+            val showDate = wide && (!jumps || maxWidth >= 850.dp)
+            val timeControls: @Composable () -> Unit = {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    TimeJump("−2 h") { state.jumpHours(-2, rowProgrammes(state.row)); tick++ }
+                    TimeJump(t("Now")) { state.backToNow(System.currentTimeMillis(), rowProgrammes(state.row)); tick++ }
+                    TimeJump("+2 h") { state.jumpHours(2, rowProgrammes(state.row)); tick++ }
+                }
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(if (tablet) 52.dp else 44.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (wide) app.tiviate.ui.ColossusMark(Modifier.size(26.dp))
+                    GuideTabs(listView, tabsFocused) { list ->
+                        if (!list) listView = false else if (!listView) openList(current ?: channelAt(state.row))
+                        tabsFocused = false
+                        tick++
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    if (jumps && inline) timeControls()
+                    if (showDate && !app.tiviate.ui.theme.ThemeState.clockShowDate) {
+                        val day = remember(now) { java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault()).format(java.util.Date(now)) }
+                        Text(day, style = TextStyle(color = Tokens.TextSecondary, fontSize = 15.sp))
+                    }
+                    Clock(TextStyle(color = Tokens.Text, fontSize = if (tablet) 21.sp else 18.sp,
+                        fontWeight = FontWeight.SemiBold), Modifier.testTag("guide_clock"))
+                }
+                if (jumps && !inline) timeControls()
+            }
+        }
         // Top: live preview of the playing channel and details of the focused programme.
         // "Smaller video preview in the TV guide" leaves more rows of the guide in view (Reddit, 5 Dec 2026).
         val top = if (settings.guideSmallPreview) 0.25f else if (tablet) 0.325f else 0.4f
-        Row(Modifier.fillMaxWidth().weight(top).padding(start = Tokens.SafeMargin, end = Tokens.SafeMargin, top = 24.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            if (!settings.guideOverlay) Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).testTag("guide_preview")
-                .then(if (tablet) Modifier.focusProperties { canFocus=false }.clickable {
-                    if (current != null) {
-                        fullscreen()
-                    } else channelAt(state.row)?.let { okOn(it, null) }
-                } else Modifier), contentAlignment = Alignment.Center) {
-                val playback by graph.player.engine.state.collectAsStateWithLifecycle()
-                VideoSlot(DisplayMode.FIT, 100, Modifier.fillMaxSize(), onBounds = { previewRect = it })
-                when {
-                    // Nothing playing yet: a play sign until the viewer picks a channel.
-                    playback.channelKey == null -> {
-                        app.tiviate.ui.glass.Cover(-1, state.focused?.programme?.iconUrl,
-                            Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)), wide = true)
-                        androidx.tv.material3.Icon(androidx.compose.material.icons.Icons.Rounded.PlayCircle,
-                            contentDescription = t("Play"), tint = Color.White, modifier = Modifier.size(56.dp))
+        GuideHeaderFocus(state, changes, immediate = tablet || listView) { headerRow, headerBlock ->
+            val focusedChannel = if (listView) listChannel else channelAt(headerRow)
+            Row(Modifier.fillMaxWidth().weight(top).padding(start = Tokens.SafeMargin, end = Tokens.SafeMargin, top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                if (!settings.guideOverlay) Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).testTag("guide_preview")
+                    .then(if (tablet) Modifier.focusProperties { canFocus=false }.clickable {
+                        if (current != null) {
+                            fullscreen()
+                        } else channelAt(state.row)?.let { okOn(it, null) }
+                    } else Modifier), contentAlignment = Alignment.Center) {
+                    val playback by graph.player.engine.state.collectAsStateWithLifecycle()
+                    // The still decoder has its own offscreen surface. Registering a
+                    // video slot here would inflate Media3's entire player while idle.
+                    if (current != null || playback.channelKey != null) {
+                        VideoSlot(DisplayMode.FIT, 100, Modifier.fillMaxSize(), onBounds = { previewRect = it })
                     }
-                    playback.issue != null -> Text(t(playback.issue!!.title), modifier = Modifier.padding(16.dp), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
-                    playback.isBuffering -> app.tiviate.ui.components.Spinner(32.dp)
+                    when {
+                        playback.channelKey == null -> {
+                            val owner = playlists.firstOrNull { it.id == focusedChannel?.playlistId }
+                            IdleGuidePreview(focusedChannel, headerBlock, settings, owner?.userAgent, stills,
+                                permitted = ready && initialised && current == null && !listView && !tabsFocused &&
+                                    side == SideNav.GRID && sheet == null && upcoming == null && details == null &&
+                                    !pickingPlaylist && !graph.demo && owner?.enabled == true &&
+                                    recordings.none { it.playlistId == owner.id && it.status == app.tiviate.data.db.RecordingStatus.RECORDING }
+                            ) {
+                                changes.intValue
+                                state.row == headerRow && state.focused == headerBlock
+                            }
+                        }
+                        playback.issue != null -> Text(t(playback.issue!!.title), modifier = Modifier.padding(16.dp), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                        playback.isBuffering -> app.tiviate.ui.components.Spinner(32.dp)
+                    }
+                    // Discussion #107: the playing channel's picture quality, as the info bar shows it.
+                    if (playback.videoHeight > 0 && playback.issue == null) {
+                        Text(
+                            app.tiviate.ui.player.resolutionLabel(playback.videoHeight, playback.videoWidth),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Tokens.Scrim, Tokens.SmallShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp).testTag("guide_preview_quality"),
+                            style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
+                        )
+                    }
                 }
-                // Discussion #107: the playing channel's picture quality, as the info bar shows it.
-                if (playback.videoHeight > 0 && playback.issue == null) {
-                    Text(
-                        app.tiviate.ui.player.resolutionLabel(playback.videoHeight, playback.videoWidth),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Tokens.Scrim, Tokens.SmallShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp).testTag("guide_preview_quality"),
-                        style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
-                    )
-                }
-            }
-            val focusedChannel = withTick(tick) { if (listView) listChannel else channelAt(state.row) }
-            withTick(tick) {
                 val listed = listProgrammes.getOrNull(listIndex)?.takeIf { listView }
-                FocusDetails(listed?.let { FocusBlock(it.startMs, it.stopMs, it) } ?: state.focused.takeIf { !listView }, focusedChannel, now, Modifier.weight(1f))
+                FocusDetails(listed?.let { FocusBlock(it.startMs, it.stopMs, it) } ?: headerBlock.takeIf { !listView }, focusedChannel, now, Modifier.weight(1f))
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Clock(TextStyle(color = Tokens.Text, fontSize = if (tablet) 24.sp else Tokens.HeadingSize, fontWeight = FontWeight.Medium))
-                if (tablet) {
-                    val day = remember(now) { java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault()).format(java.util.Date(now)) }
-                    Text(day, Modifier.padding(top=4.dp), style=TextStyle(color=Tokens.TextSecondary,fontSize=14.sp))
-                }
-            }
+
         }
 
         BoxWithConstraints(
@@ -648,24 +769,7 @@ private fun GuideScreenBody() {
                 .focusRequester(gridFocus).focusable().onKeyEvent { handleKey(it.nativeKeyEvent) },
         ) {
             val stripWidth = maxWidth - GUIDE_CHANNEL_WIDTH
-            val viewStart = withTick(tick) { state.viewStartMs }
             Column(Modifier.fillMaxSize()) {
-                // Clicks (an air mouse, a tablet): a tab does what Left and Right do on the tabs; a programme is picked, a second click is OK.
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                GuideTabs(listView, tabsFocused) { list ->
-                    if (!list) listView = false else if (!listView) openList(current ?: channelAt(state.row))
-                    tabsFocused = false
-                    tick++
-                }
-                if (tablet && !listView && side == SideNav.GRID) {
-                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                        TimeJump("−2 h") { state.jumpHours(-2, rowProgrammes(state.row)); tick++ }
-                        TimeJump(t("Now")) { state.backToNow(System.currentTimeMillis(), rowProgrammes(state.row)); tick++ }
-                        TimeJump("+2 h") { state.jumpHours(2, rowProgrammes(state.row)); tick++ }
-                    }
-                }
-                }
                 if (listView) {
                     ChannelProgrammes(listChannel, listProgrammes, now, listIndex.takeIf { !tabsFocused }, programmeList, guessCatchup = settings.catchupGuess, modifier = Modifier.fillMaxSize()) { p ->
                         val i = listProgrammes.indexOf(p)
@@ -697,9 +801,6 @@ private fun GuideScreenBody() {
                         },
                     ),
                 ) {
-                    // Read once here: rows that are not focused get the same inputs as before and skip redrawing.
-                    val focusedRow = withTick(tick) { state.row }
-                    val focusedBlock = withTick(tick) { state.focused }
                     val windowMs = state.windowMs
                     if (tablet && loadedEmpty) {
                         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
@@ -716,9 +817,28 @@ private fun GuideScreenBody() {
                     ) {
                         items(count = items.itemCount, key = { i -> channelAt(i)?.id ?: -i.toLong() - 1 }, contentType = { "row" }) { i ->
                             val channel = items[i]
-                            val isFocusedRow = i == focusedRow
-                            val rowList = channel?.epgRef?.let { vm.programmes[it] }.orEmpty()
-                            val guideLoaded = channel?.epgRef?.let { vm.programmes.containsKey(it) } ?: true
+                            val rowNow = clock.rowTime(i)
+                            val cursor = remember(i, state) {
+                                derivedStateOf(structuralEqualityPolicy()) {
+                                    changes.intValue
+                                    if (i == state.row) state.focused else null
+                                }
+                            }
+                            // Avoid rebuilding programme text and logos on ordinary vertical moves.
+                            // Short clustered shows, gaps and touch retain full row selection.
+                            val selected by remember(cursor, tablet, stripWidth, windowMs, rowNow) {
+                                derivedStateOf(structuralEqualityPolicy()) {
+                                    cursor.value?.takeUnless { !tablet && it.liveCursor(rowNow, stripWidth, windowMs) }
+                                }
+                            }
+                            // One EPG batch changes the shared map. Only rows with changed
+                            // programmes should need to recompose and measure their tiles.
+                            val ref = channel?.epgRef
+                            val schedule by remember(vm, ref) {
+                                derivedStateOf(structuralEqualityPolicy()) { ref?.let { vm.programmes[it] } }
+                            }
+                            val rowList = schedule.orEmpty()
+                            val guideLoaded = ref == null || schedule != null
                             val empty = remember(rowList, viewStart, windowMs) { state.emptyBlocks(rowList, viewStart, viewStart + windowMs) }
                             Box(
                                 Modifier.pointerInput(i, viewStart, rowList) {
@@ -753,11 +873,11 @@ private fun GuideScreenBody() {
                                 emptyBlocks = empty,
                                 viewStartMs = viewStart,
                                 windowMs = state.windowMs,
-                                nowMs = now,
+                                nowMs = rowNow,
                                 stripWidth = stripWidth,
                                 isPlaying = channel != null && channel.stableKey == current?.stableKey,
                                 showNumber = settings.showChannelNumbers,
-                                focused = if (isFocusedRow) focusedBlock else null,
+                                focused = selected,
                                 highlight = settings.guideHighlight,
                                 reminders = reminders,
                                 recordings = recordings,
@@ -766,7 +886,9 @@ private fun GuideScreenBody() {
                                 rowHeight = rowHeight,
                                 genreColours = settings.genreColours,
                                 guideLoaded = guideLoaded,
+                                liveSelection = if (tablet) null else cursor,
                             )
+                            if (!tablet) LiveCursor(cursor, rowNow, viewStart, windowMs, stripWidth, Modifier.matchParentSize())
                             }
                         }
                     }
@@ -846,13 +968,50 @@ internal fun UpcomingChoices(
     }
     app.tiviate.ui.player.ChoiceDialog(
         p.title, choices, tag = "upcoming_choices", onDismiss = onClose,
-        message = dayLabel(p.startMs, now) + " · " + formatTime(p.startMs) + " – " + formatTime(p.stopMs) + " · " + ch.name,
+        message = dayLabel(p.startMs, now) + " · " + guideTime(p.startMs) + " – " + guideTime(p.stopMs) + " · " + ch.name,
     )
 }
 
-/** Reads a value while depending on [tick], so the composable refreshes after GuideState changes. */
+internal fun FocusBlock.liveCursor(now: Long, width: Dp, window: Long): Boolean =
+    programme != null && startMs <= now && now < stopMs && stopMs - startMs >= 36f / width.value * window
+
+// A D-pad step invalidates only the old and new cursor layers. No new boxes,
+// borders, clipping paths or text measurements for the ordinary on-air selection.
 @Composable
-private inline fun <T> withTick(@Suppress("UNUSED_PARAMETER") tick: Int, block: () -> T): T = block()
+private fun LiveCursor(cursor: State<FocusBlock?>, now: Long, start: Long, window: Long, width: Dp, modifier: Modifier) {
+    Canvas(modifier.padding(vertical = 2.dp).graphicsLayer().semantics {
+        if (cursor.value?.liveCursor(now, width, window) == true) semanticTag = "guide_selected_row"
+    }) {
+        val block = cursor.value?.takeIf { it.liveCursor(now, width, window) } ?: return@Canvas
+        val place = blockPlace(block.startMs, block.stopMs, start, window)
+        val radius = CornerRadius(4.dp.toPx())
+        val rowStroke = 1.dp.toPx()
+        val tileStroke = 1.5.dp.toPx()
+        val left = GUIDE_CHANNEL_WIDTH.toPx() + width.toPx() * place.start.coerceAtLeast(0f)
+        val tile = (width.toPx() * place.visible - 3.dp.toPx()).coerceAtLeast(tileStroke)
+        drawRoundRect(Color(0x382572ff), size = Size((GUIDE_CHANNEL_WIDTH - 4.dp).toPx(), size.height), cornerRadius = radius)
+        drawRoundRect(Color(0x40398aff), Offset(left, 0f), Size(tile, size.height), radius)
+        drawRoundRect(Tokens.Selector, Offset(rowStroke / 2, rowStroke / 2),
+            Size(size.width - rowStroke, size.height - rowStroke), radius, style = Stroke(rowStroke))
+        drawRoundRect(Tokens.Selector, Offset(left + tileStroke / 2, tileStroke / 2),
+            Size(tile - tileStroke, size.height - tileStroke), radius, style = Stroke(tileStroke))
+    }
+}
+
+/** Keep the cursor instant. Only load the last preview and synopsis when holding Up or Down. */
+@Composable
+private fun GuideHeaderFocus(
+    state: GuideState, changes: State<Int>, immediate: Boolean, content: @Composable (Int, FocusBlock?) -> Unit
+) {
+    var shown by remember(state) { mutableStateOf(state.row to state.focused) }
+    LaunchedEffect(state, immediate) {
+        snapshotFlow { changes.value; state.row to state.focused }.collectLatest { target ->
+            if (!immediate && target != shown && shown.second != null) kotlinx.coroutines.delay(90)
+            shown = target
+        }
+    }
+    content(shown.first, shown.second)
+}
 
 internal fun dayLabel(ms: Long, now: Long): String = when {
     DateUtils.isToday(ms) -> t("Today")
@@ -861,97 +1020,50 @@ internal fun dayLabel(ms: Long, now: Long): String = when {
     else -> java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(java.util.Date(ms))
 }
 
+/** Reserve space for a logo only when the synopsis has at least 240 dp left. */
+internal fun guideLogoWidth(width: Dp, height: Dp, tablet: Boolean): Dp? {
+    val slot = (height * 0.87f).coerceAtMost(184.dp)
+    return slot.takeIf { !tablet && it > 0.dp && width - it - 20.dp >= 240.dp }
+}
+
 @Composable
-/** The description fills what room is left under the times, beside either preview size (discussion #171). */
 private fun FocusDetails(block: FocusBlock?, channel: app.tiviate.data.db.ChannelEntity?, now: Long, modifier: Modifier) {
     val p = block?.programme
     val live = block != null && block.startMs <= now && now < block.stopMs
-    // The card only where the details keep room beside it: with the side menu and groups open the guide is narrow,
-    // and a card at full size squeezed the title and times into one letter a line.
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxHeight()) {
-    val tablet = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET
-    val card = !tablet && (block != null || channel != null) && maxWidth - maxHeight * 0.87f - 20.dp >= 240.dp
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            channel?.let { Text(if (p == null) it.groupName ?: t("Live TV") else it.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Cyan, fontSize = if (tablet) 15.sp else Tokens.CaptionSize, fontWeight = FontWeight.SemiBold)) }
-            Text(p?.title ?: channel?.name ?: t("TV guide"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = if (tablet) 25.sp else Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
-            if (tablet && p == null && channel != null) {
-                Text("Tap the channel name to preview. Tap the preview to watch full screen.",
-                    style=TextStyle(color=Tokens.TextSecondary,fontSize=15.sp,lineHeight=22.sp))
-            }
-            if (block != null && (p != null || !tablet)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${formatTime(block.startMs)} – ${formatTime(block.stopMs)}" + (p?.episode?.let { "  ·  $it" } ?: ""), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
-                    if (p?.isNew == true) app.tiviate.ui.components.NewBadge()
+    BoxWithConstraints(modifier.fillMaxHeight()) {
+        val tablet = app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TABLET
+        val logoWidth = if (channel == null) null else guideLogoWidth(maxWidth, maxHeight, tablet)
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                channel?.let { Text(if (p == null) it.groupName ?: t("Live TV") else it.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Cyan, fontSize = if (tablet) 15.sp else Tokens.CaptionSize, fontWeight = FontWeight.SemiBold)) }
+                Text(p?.title ?: channel?.name ?: t("TV guide"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = if (tablet) 25.sp else Tokens.HeadingSize, fontWeight = FontWeight.SemiBold))
+                if (tablet && p == null && channel != null) {
+                    Text("Tap the channel name to preview. Tap the preview to watch full screen.",
+                        style=TextStyle(color=Tokens.TextSecondary,fontSize=15.sp,lineHeight=22.sp))
                 }
-                // No room for the card: the time left as a line under the times, as before.
-                if (live && !card) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ProgressLine(progressOf(block.startMs, block.stopMs, now), Modifier.weight(1f))
-                        Text(tf("%d min left", minutesLeft(block.stopMs, now)), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                if (block != null && (p != null || !tablet)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${guideTime(block.startMs)} – ${guideTime(block.stopMs)}" + (p?.episode?.let { "  ·  $it" } ?: ""), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
+                        if (p?.isNew == true) app.tiviate.ui.components.NewBadge()
+                    }
+                    // Compact layouts keep the progress line under the times.
+                    if (live && logoWidth == null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ProgressLine(progressOf(block.startMs, block.stopMs, now), Modifier.weight(1f))
+                            Text(tf("%d min left", minutesLeft(block.stopMs, now)), style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize))
+                        }
                     }
                 }
+                // Discussion #132 (dav-hofmann): as much of it as the space below holds, not four lines with room left under them.
+                p?.description?.let { Text(it, modifier = Modifier.weight(1f, fill = false).testTag("guide_description"), overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize)) }
             }
-            // Discussion #132 (dav-hofmann): as much of it as the space below holds, not four lines with room left under them.
-            p?.description?.let { Text(it, modifier = Modifier.weight(1f, fill = false).testTag("guide_description"), overflow = TextOverflow.Ellipsis, style = TextStyle(color = Tokens.Text, fontSize = Tokens.CaptionSize)) }
-        }
-        // Design 4: the time left as a ring on a card, over the programme's picture or the channel's logo.
-        if (card) {
-            TimeCard(p?.iconUrl, channel, block?.takeIf { live }?.let { progressOf(it.startMs, it.stopMs, now) to minutesLeft(it.stopMs, now) })
-        }
-    }
-    }
-}
-
-/** How much of the programme has played, as a ring: a faint track and the accent part. */
-@Composable
-private fun TimeRing(played: Float, modifier: Modifier, stroke: androidx.compose.ui.unit.Dp) {
-    val accent = Tokens.Cyan
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = stroke.toPx()
-        val topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2)
-        val arc = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
-        drawArc(Color.White.copy(alpha = 0.18f), 0f, 360f, false, topLeft, arc, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
-        drawArc(accent, -90f, 360f * played.coerceIn(0f, 1f), false, topLeft, arc, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-    }
-}
-
-/**
- * The card beside the details: the programme's picture (GitHub #97: whole, not cropped; GitHub #102: no taller than
- * the video beside it), else the channel's logo; on the programme airing now, a ring of how much has played and the
- * minutes left. One shape for both, so moving between channels with and without pictures doesn't shift the details.
- */
-@Composable
-private fun TimeCard(pictureUrl: String?, channel: app.tiviate.data.db.ChannelEntity?, left: Pair<Float, Int>?) {
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        Modifier.fillMaxHeight().aspectRatio(0.87f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(16.dp)).background(Tokens.Surface),
-    ) {
-        if (pictureUrl != null) {
-            RemoteImage(pictureUrl, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().testTag("guide_programme_icon"))
-        } else if (channel != null) {
-            app.tiviate.ui.components.ChannelLogo(
-                channel, if (left != null) 28.dp else 56.dp,
-                Modifier.align(if (left != null) Alignment.TopStart else Alignment.Center).padding(10.dp),
-            )
-        }
-        left?.let { (played, minutes) ->
-            if (pictureUrl != null) {
-                // On a picture: a small badge in its corner (the owner: the big ring in the middle covered the poster).
-                Row(
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.72f), Tokens.PillShape)
-                        .padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp).testTag("guide_time_ring"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TimeRing(played, Modifier.size(20.dp), stroke = 3.dp)
-                    Text(tf("%d min", minutes), maxLines = 1, style = TextStyle(color = Tokens.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                }
-            } else {
-                // A plain card (the channel's logo): the ring big in the middle.
-                val ring = (maxHeight * 0.55f).coerceIn(44.dp, 84.dp)
-                Box(Modifier.align(Alignment.Center).size(ring).testTag("guide_time_ring"), contentAlignment = Alignment.Center) {
-                    TimeRing(played, Modifier.fillMaxSize(), stroke = 6.dp)
-                    Text(tf("%d min", minutes), maxLines = 1, style = TextStyle(color = Tokens.Text, fontSize = (ring.value * 0.19f).sp, fontWeight = FontWeight.ExtraBold))
+            if (channel != null && logoWidth != null) {
+                // The guide grid already shows time left. Keep the station visible
+                // when moving between current, upcoming and unlisted programmes.
+                Box(Modifier.width(logoWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    app.tiviate.ui.components.ChannelLogo(
+                        channel, logoWidth * .82f, Modifier.testTag("guide_channel_logo"), unframed = true
+                    )
                 }
             }
         }
@@ -971,7 +1083,7 @@ internal fun ProgrammeDetailsDialog(p: app.tiviate.data.db.ProgrammeEntity?, sta
             p?.iconUrl?.let { RemoteImage(it, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(240.dp).background(Tokens.Raised, Tokens.SmallShape)) }
             Text(p?.title ?: t("No programme information"), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${formatTime(startMs)} – ${formatTime(stopMs)}", style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
+                Text("${guideTime(startMs)} – ${guideTime(stopMs)}", style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.BodySize))
                 if (p?.isNew == true) app.tiviate.ui.components.NewBadge()
             }
             p?.description?.let { Text(it, style = TextStyle(color = Tokens.Text, fontSize = Tokens.BodySize)) }

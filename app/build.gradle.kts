@@ -1,5 +1,8 @@
 // Modified for Colossus TV on 2026-12-26. See NOTICE and LICENSE.
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     alias(libs.plugins.android.application)
@@ -20,10 +23,10 @@ android {
         applicationId = if (testbed) "tv.colossus.guide.testbed" else "tv.colossus.guide"
         minSdk = 24
         targetSdk = 35
-        versionCode = 89
+        versionCode = 90
         // One APK for 32-bit Fire OS and Google TV, 64-bit Android and Intel devices.
         ndk { abiFilters += setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
-        versionName = "1.4.4"
+        versionName = "1.4.5"
         resValue("string", "app_name", if (testbed) "Colossus QA" else "Colossus TV")
         testInstrumentationRunner = "app.tiviate.TiviateTestRunner"
         // Each instrumented test runs in a fresh process with cleared app data.
@@ -176,6 +179,56 @@ dependencies {
     androidTestImplementation(libs.coroutines.test)
     androidTestUtil(libs.androidx.test.orchestrator)
     androidTestUtil(libs.androidx.test.services)
+}
+
+// Carry AGP's API-specific dex metadata inside the signed, single APK. The
+// updater can then stage base.dm without a second download or a hardcoded SDK map.
+abstract class PackageInstallProfiles : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val artOutputs: ConfigurableFileCollection
+    @get:Input abstract val packageName: Property<String>
+    @get:Input abstract val version: Property<Int>
+    @get:OutputDirectory abstract val generatedAssets: DirectoryProperty
+
+    @TaskAction fun stage() {
+        val root = generatedAssets.get().asFile
+        root.deleteRecursively()
+        val out = root.resolve("colossus-profiles").apply { mkdirs() }
+        val index = artOutputs.asFileTree.files.single { it.name == "dex-metadata-map.properties" }
+        val sdkMap = Properties().apply { index.inputStream().use { load(it) } }
+        val ranges = sdkMap.stringPropertyNames().groupBy { sdkMap.getProperty(it) }
+        check(ranges.isNotEmpty()) { "Missing release dex metadata" }
+        val manifest = """{"packageName":"${packageName.get()}","versionCode":${version.get()}}"""
+        for ((file, levels) in ranges) {
+            val sdk = levels.map(String::toInt)
+            val target = out.resolve("${sdk.min()}-${sdk.max()}.dm")
+            ZipFile(index.parentFile.resolve(file)).use { source ->
+                ZipOutputStream(target.outputStream().buffered()).use { zip ->
+                    fun put(name: String, bytes: ByteArray) {
+                        zip.putNextEntry(ZipEntry(name).apply { time = 315532800000L })
+                        zip.write(bytes)
+                        zip.closeEntry()
+                    }
+                    for (name in listOf("primary.prof", "primary.profm")) {
+                        val entry = checkNotNull(source.getEntry(name)) { "Missing $name for $levels" }
+                        put(name, source.getInputStream(entry).use { it.readBytes() })
+                    }
+                    put("manifest.json", manifest.toByteArray())
+                }
+            }
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    val id = variant.name.replaceFirstChar { it.uppercase() }
+    val profileCompiler = tasks.matching { it.name == "compile${id}ArtProfile" }
+    val stage = tasks.register<PackageInstallProfiles>("stage${id}InstallProfiles") {
+        artOutputs.from(profileCompiler)
+        packageName.set(variant.applicationId)
+        version.set(variant.outputs.single().versionCode)
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(stage, PackageInstallProfiles::generatedAssets)
 }
 
 // OpenApiSpecTest reads docs/openapi.yaml, outside the module: Gradle must re-run the tests when it changes,

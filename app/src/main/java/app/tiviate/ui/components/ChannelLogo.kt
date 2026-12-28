@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitAll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import coil3.request.ImageRequest
+import coil3.request.transformations
 import coil3.compose.LocalPlatformContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.LaunchedEffect
@@ -164,31 +165,57 @@ fun monogramInitials(name: String): String {
  * monogram. Images are decoded at display size to keep memory low on TV boxes.
  */
 @Composable
-fun ChannelLogo(channel: ChannelEntity, baseSize: Dp, modifier: Modifier = Modifier) {
+fun ChannelLogo(
+    channel: ChannelEntity, baseSize: Dp, modifier: Modifier = Modifier, decodeSize: Dp = baseSize,
+    unframed: Boolean = false,
+) {
     val size = if (app.tiviate.ui.theme.ThemeState.bigLogos) baseSize * 1.2f else baseSize // still fits the 58-64 dp rows
     val guideFirst = app.tiviate.ui.theme.ThemeState.guideLogosFirst
     val local = LocalLogos.byName
-    val candidates = remember(channel.logoUrl, channel.logoFallback, guideFirst, local) { logoCandidates(channel, guideFirst, local) }
+    val candidates = remember(channel.id, channel.name, channel.logoUrl, channel.logoFallback, guideFirst, local) { logoCandidates(channel, guideFirst, local) }
     var index by remember(candidates) { mutableIntStateOf(0) }
     val url = candidates.getOrNull(index)
     var loaded by remember(url) { mutableStateOf(false) }
     // The letters show only if no logo arrived soon (or none exists): a saved logo appears without a flash.
     var showMonogram by remember(url) { mutableStateOf(url == null) }
     LaunchedEffect(url) { if (url != null) { kotlinx.coroutines.delay(400); if (!loaded) showMonogram = true } }
-    val px = with(LocalDensity.current) { size.roundToPx() }
+    // An idle guide preview can reuse the row's already decoded logo.
+    val px = with(LocalDensity.current) {
+        (if (app.tiviate.ui.theme.ThemeState.bigLogos) decodeSize * 1.2f else decodeSize).roundToPx()
+    }
     val context = LocalPlatformContext.current
     // Decoded at twice the tile size: the TV scales the whole picture up to 4K, so small logos stay crisp.
-    val request = remember(url, px) { url?.let { ImageRequest.Builder(context).data(it).size(px * 2).build() } }
-    // The grey tile is only a placeholder: a logo that arrived stands on its own (report #184, Sofiane).
-    Box(modifier.size(size).clip(Tokens.LogoShape).background(if (loaded) Color.Transparent else Tokens.Raised), contentAlignment = Alignment.Center) {
-        if (showMonogram && !loaded) Monogram(channel.name, size)
+    val request = remember(url, px, unframed) {
+        url?.let { link ->
+            ImageRequest.Builder(context).data(link).size(px * 2).apply {
+                if (unframed) {
+                    // The square is a bounding box. Keep the full logo at its own
+                    // aspect ratio during both decode and display, including SVGs.
+                    scale(coil3.size.Scale.FIT)
+                    if (link.startsWith("https://") || link.startsWith("http://")) {
+                        transformations(GuideLogoMatte)
+                    }
+                }
+            }.build()
+        }
+    }
+    // A standalone station mark should never flash a tile, even while loading.
+    val frame = if (unframed) Modifier else Modifier.clip(Tokens.LogoShape)
+        .background(if (loaded) Color.Transparent else Tokens.Raised)
+    Box(modifier.size(size).then(frame), contentAlignment = Alignment.Center) {
+        if (showMonogram && !loaded) {
+            if (unframed) {
+                Text(monogramInitials(channel.name), color = Tokens.TextSecondary,
+                    fontWeight = FontWeight.Bold, fontSize = (size.value * .3f).sp, maxLines = 1)
+            } else Monogram(channel.name, size)
+        }
         if (request != null) {
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 filterQuality = FilterQuality.High,
-                modifier = Modifier.fillMaxSize().padding(2.dp),
+                modifier = Modifier.fillMaxSize().padding(if (unframed) 0.dp else 2.dp),
                 onSuccess = { loaded = true; LogoUrls.worked(url!!) },
                 onError = { LogoUrls.failed(url!!); index++ },
             )
@@ -218,11 +245,25 @@ fun logosToFetch(channels: List<ChannelEntity>, isSaved: (String) -> Boolean): L
  * time after the start has settled, straight to disk: decoding hundreds of logos into memory at
  * start-up made zapping and group changes stutter on low-end TVs.
  */
-suspend fun prefetchLogos(context: android.content.Context, channels: List<ChannelEntity>, sizePx: Int) =
+suspend fun prefetchLogos(context: android.content.Context, channels: List<ChannelEntity>, sizePx: Int, warmNearby: Boolean = false) =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val loader = coil3.SingletonImageLoader.get(context)
         val disk = loader.diskCache
-        val missing = logosToFetch(channels) { url -> disk?.openSnapshot(url)?.use { true } ?: false }
+        val nearby = ArrayList<String>()
+        val missing = logosToFetch(channels) { url ->
+            val saved = disk?.openSnapshot(url)?.use { true } ?: false
+            if (saved && warmNearby && nearby.size < 18) nearby.add(url)
+            saved
+        }
+        // Keep the first few rows ready for the grid and selected channel logo. Only
+        // decode existing disk entries, sequentially, after the first paint.
+        if (nearby.isNotEmpty()) {
+            kotlinx.coroutines.delay(300)
+            for (url in nearby) {
+                loader.execute(ImageRequest.Builder(context).data(url).size(sizePx)
+                    .networkCachePolicy(coil3.request.CachePolicy.DISABLED).build())
+            }
+        }
         if (missing.isEmpty()) return@withContext
         kotlinx.coroutines.delay(5_000)
         for (batch in missing.chunked(4)) {

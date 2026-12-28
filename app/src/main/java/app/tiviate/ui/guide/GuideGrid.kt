@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag as semanticTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +56,6 @@ import app.tiviate.data.db.ChannelEntity
 import app.tiviate.data.GuideHighlight
 import app.tiviate.data.db.ProgrammeEntity
 import app.tiviate.ui.components.ChannelLogo
-import app.tiviate.ui.components.formatTime
 import app.tiviate.ui.theme.Tokens
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
@@ -85,13 +85,34 @@ fun guideScale(s: app.tiviate.data.AppSettings): Float = (s.guideFontSize ?: s.f
 fun nextGuideFontSize(current: app.tiviate.data.FontSize?): app.tiviate.data.FontSize? =
     if (current == null) app.tiviate.data.FontSize.entries.first() else app.tiviate.data.FontSize.entries.getOrNull(current.ordinal + 1)
 
+// Rows often share the same start/end times. Keep the user's system formatter and
+// a small bounded set of labels in this composition, never in process-wide state.
+internal class GuideTimes(private val format: java.text.DateFormat) {
+    private val labels = object : LinkedHashMap<Long, String>(96, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, String>?) = size > 96
+    }
+    fun label(ms: Long): String = labels.getOrPut(ms) { format.format(java.util.Date(ms)) }
+}
+
+private val LocalGuideTimes = androidx.compose.runtime.staticCompositionLocalOf<GuideTimes?> { null }
+
+@Composable
+internal fun guideTime(ms: Long): String =
+    LocalGuideTimes.current?.label(ms) ?: app.tiviate.ui.components.formatTime(ms)
+
 /** Draws [content] at the guide's own text size (the app's whole text size is set once, at the root). */
 @Composable
 fun GuideTextSize(s: app.tiviate.data.AppSettings, content: @Composable () -> Unit) {
     val own = s.guideFontSize
     val d = androidx.compose.ui.platform.LocalDensity.current
     val density = if (own == null || own == s.fontSize) d else androidx.compose.ui.unit.Density(d.density, d.fontScale / s.fontSize.scale * own.scale)
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density, content = content)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val times = remember(context, androidx.compose.ui.platform.LocalConfiguration.current) {
+        GuideTimes(android.text.format.DateFormat.getTimeFormat(context))
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides density, LocalGuideTimes provides times, content = content
+    )
 }
 
 /** Time ruler over the programme columns: one label per slot. */
@@ -107,10 +128,10 @@ fun GuideHeader(viewStartMs: Long, windowMs: Long, slotMs: Long, stripWidth: Dp,
         Text(dayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(channelWidth).padding(start = if (channelWidth < 120.dp) 6.dp else 16.dp), style = TextStyle(color = Tokens.Cyan, fontSize = if (channelWidth < 120.dp) Tokens.CaptionSize else Tokens.BodySize, fontWeight = FontWeight.SemiBold))
         Layout(
             content = {
-                for (t in slots) Text(formatTime(t), maxLines = 1, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium))
+                for (t in slots) Text(guideTime(t), maxLines = 1, style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium))
                 if (nowX != null && nowMs != null) {
                     Text(
-                        formatTime(nowMs), maxLines = 1,
+                        guideTime(nowMs), maxLines = 1,
                         modifier = Modifier.background(Tokens.Cyan, Tokens.PillShape).padding(horizontal = 9.dp, vertical = 2.dp).testTag("guide_now_time"),
                         style = TextStyle(color = Tokens.Background, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Bold),
                     )
@@ -180,6 +201,7 @@ fun GuideRow(
     guideLoaded: Boolean = true,
     /** Phones: short shows stay plain tiles and the line under a title says one thing ([ProgrammeBlock]). */
     compact: Boolean = false,
+    liveSelection: androidx.compose.runtime.State<FocusBlock?>? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().height(rowHeight).padding(vertical = 2.dp)
@@ -219,7 +241,7 @@ fun GuideRow(
                     val named = run.firstOrNull { it.startMs <= nowMs && nowMs < it.stopMs } ?: run.first()
                     ProgrammeBlock(
                         named.title, run.first().startMs, run.last().stopMs, viewStartMs, windowMs, stripWidth, nowMs, focused = false, highlight = highlight,
-                        compact = compact, slide = slide, cluster = formatTime(named.startMs) + "  +" + (run.size - 1),
+                        compact = compact, slide = slide, cluster = guideTime(named.startMs) + "  +" + (run.size - 1),
                     )
                     i = last + 1
                     continue
@@ -232,6 +254,7 @@ fun GuideRow(
                 ProgrammeBlock(
                     p.title, p.startMs, p.stopMs, viewStartMs, windowMs, stripWidth, nowMs, isFocused, highlight = highlight, replay = replay(p.startMs, p.stopMs), reminded = reminded, recorded = recorded,
                     episode = p.episode, isNew = p.isNew, genre = genre, compact = compact, slide = slide,
+                    liveSelection = liveSelection,
                 )
                 i++
             }
@@ -288,6 +311,7 @@ private val nowLineColor get() = Tokens.Cyan
 
 /** Show names a size above the lines under them, easy to read from the sofa. */
 private val TITLE_SIZE = 14.sp
+private val TileShape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
 
 /** A show this close to starting says "Starts in 7 min". */
 private const val SOON_MS = 15 * 60_000L
@@ -363,8 +387,8 @@ private fun ChannelCell(channel: ChannelEntity?, isPlaying: Boolean, showNumber:
             .width(width)
             .fillMaxHeight()
             .padding(end = 4.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-            .background(if (rowFocused) Color(0xff1f489f) else Tokens.Surface)
+            .then(if (isPlaying) Modifier.clip(TileShape) else Modifier)
+            .background(if (rowFocused) Color(0xff1f489f) else Tokens.Surface, TileShape)
             // The playing channel: a green edge on the left.
             .then(if (isPlaying) Modifier.drawBehind { drawRect(Tokens.Live, size = size.copy(width = 3.dp.toPx())) } else Modifier)
             .padding(horizontal = if (logoOnly) 6.dp else 10.dp),
@@ -444,6 +468,7 @@ private fun ProgrammeBlock(
     slide: (() -> Float)? = null,
     /** Several short shows in one tile ([GuideRow]): the line under the title ("6:11 pm  +3"); no progress bar of its own. */
     cluster: String? = null,
+    liveSelection: androidx.compose.runtime.State<FocusBlock?>? = null,
 ) {
     val place = blockPlace(startMs, stopMs, viewStartMs, windowMs)
     val hidden = stripWidth * place.hidden
@@ -475,8 +500,12 @@ private fun ProgrammeBlock(
             .width(stripWidth * place.width)
             .fillMaxHeight()
             .padding(end = 3.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-            .background(bg)
+            // Most tiles have inset text and a progress bar. A rounded fill suffices,
+            // avoiding one hardware clipping layer per tile as new rows scroll in.
+            // Keep a real clip for edge-to-edge artwork, partial tiles and phone panning.
+            .then(if (elapsed > 0f || genre != null || hidden > 0.dp || slide != null)
+                Modifier.clip(TileShape) else Modifier)
+            .background(bg, TileShape)
             .drawBehind {
                 val edge = edgePx()
                 if (elapsed > 0f) drawRect(ELAPSED, size = size.copy(width = size.width * elapsed))
@@ -485,7 +514,17 @@ private fun ProgrammeBlock(
                 // Not on a sliver with no title (a show that just ended): a lone coloured bar says nothing.
                 if (showsTitle(shown.value)) genre?.let { drawRect(it, topLeft = androidx.compose.ui.geometry.Offset(edge, 0f), size = size.copy(width = 3.dp.toPx())) }
             }
-            .then(if (focused) Modifier.border(1.5.dp, Tokens.Selector, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).testTag("guide_focused") else Modifier)
+            .then(when {
+                focused -> Modifier.border(1.5.dp, Tokens.Selector, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).testTag("guide_focused")
+                live && liveSelection != null -> Modifier.semantics {
+                    // The cursor is drawn separately. Keep the focus tag on the programme title's parent.
+                    val selected = liveSelection.value
+                    if (selected?.startMs == startMs && selected.stopMs == stopMs && selected.liveCursor(nowMs, stripWidth, windowMs)) {
+                        semanticTag = "guide_focused"
+                    }
+                }
+                else -> Modifier
+            })
             // With a progress bar, the words are centred in the part above it: on the lowest rows they never touch it.
             .padding(start = 10.dp, end = 10.dp, bottom = if (progress > 0f) 7.dp else 0.dp),
         contentAlignment = Alignment.CenterStart,
@@ -536,16 +575,20 @@ private fun ProgrammeBlock(
                 // Phones say one thing: the rest was cut off ("2 min left · ends 5:…").
                 compact && live -> timeLeft(minutesLeft(stopMs, nowMs))
                 compact && soon -> tf("Starts in %s", tf("%d min", minutesLeft(startMs, nowMs)))
-                compact -> formatTime(startMs)
-                live -> timeLeft(minutesLeft(stopMs, nowMs)) + " · " + tf("ends %s", formatTime(stopMs))
-                soon -> tf("Starts in %s", tf("%d min", minutesLeft(startMs, nowMs))) + " · " + tf("ends %s", formatTime(stopMs))
-                else -> formatTime(startMs) + " – " + formatTime(stopMs)
+                compact -> guideTime(startMs)
+                live -> timeLeft(minutesLeft(stopMs, nowMs)) + " · " + tf("ends %s", guideTime(stopMs))
+                soon -> tf("Starts in %s", tf("%d min", minutesLeft(startMs, nowMs))) + " · " + tf("ends %s", guideTime(stopMs))
+                else -> guideTime(startMs) + " – " + guideTime(stopMs)
             }
             val style = TextStyle(color = when { cluster != null -> Tokens.TextSecondary; live -> Tokens.Cyan; soon -> Tokens.Text; else -> Tokens.TextSecondary }, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.Medium)
-            WholeOrNothingAfter(
-                { Text(times, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style) },
-                { episode?.takeIf { it.isNotBlank() && !compact }?.let { Text(" · $it", maxLines = 1, softWrap = false, style = style) } },
-            )
+            if (compact || episode.isNullOrBlank()) {
+                Text(times, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
+            } else {
+                WholeOrNothingAfter(
+                    { Text(times, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style) },
+                    { Text(" · $episode", maxLines = 1, softWrap = false, style = style) },
+                )
+            }
         }
         }
     }

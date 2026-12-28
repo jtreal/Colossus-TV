@@ -2462,6 +2462,8 @@ private fun AppearanceSection() {
     SectionColumn {
         ValueRow(t("Accent colour"), settings.accent.label, "setting_accent", swatch = androidx.compose.ui.graphics.Color(settings.accent.argb)) { update { it.copy(accent = app.tiviate.data.AccentColor.entries.after(it.accent)) } }
         ValueRow(t("Background"), settings.backgroundTheme.label, "setting_background") { update { it.copy(backgroundTheme = app.tiviate.data.BackgroundTheme.entries.after(it.backgroundTheme)) } }
+        ToggleRow("Particle background", settings.homeParticles, { update { it.copy(homeParticles = !it.homeParticles) } },
+            tag = "setting_home_particles", caption = "Animated light ribbons on Home and Welcome. Turn off to show the original artwork.")
         ValueRow(t("Font size"), settings.fontSize.label, "setting_font_size") { update { it.copy(fontSize = app.tiviate.data.FontSize.entries.after(it.fontSize)) } }
         // Reddit (dberthia): the guide's text apart from the rest of the app.
         ValueRow(t("TV guide font size"), settings.guideFontSize?.label ?: t("Same as the app"), "setting_guide_font_size") {
@@ -2519,6 +2521,8 @@ private fun AppearanceSection() {
         }
         Heading(t("TV guide"))
         ToggleRow(t("TV guide over the full-screen video"), settings.guideOverlay, { update { it.copy(guideOverlay = !it.guideOverlay) } }, tag = "setting_guide_overlay")
+        if (!settings.guideOverlay) ToggleRow("Channel stills", settings.guideStills, { update { it.copy(guideStills = !it.guideStills) } },
+            tag = "setting_guide_stills", caption = "After a pause, briefly connect to the highlighted live channel for a muted picture. Turn off to use logos only.")
         if (!settings.guideOverlay) ToggleRow(t("Smaller video preview in the TV guide"), settings.guideSmallPreview, { update { it.copy(guideSmallPreview = !it.guideSmallPreview) } }, tag = "setting_guide_small_preview")
         ToggleRow(t("Two-line programme titles in the guide"), settings.twoLineTitles, { update { it.copy(twoLineTitles = !it.twoLineTitles) } }, tag = "setting_two_line_titles")
         ToggleRow(

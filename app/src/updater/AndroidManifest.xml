@@ -2,6 +2,9 @@
 <!-- Colossus TV, 26 December 2026. Only in the sideloaded production release. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application>
+        <receiver android:name=".data.update.InstallStatusReceiver" android:exported="false" />
+    </application>
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />

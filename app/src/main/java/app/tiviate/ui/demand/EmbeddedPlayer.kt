@@ -2,7 +2,7 @@
 package app.tiviate.ui.demand
 
 import android.annotation.SuppressLint
-import android.view.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.compose.foundation.background
@@ -30,13 +30,6 @@ import app.tiviate.ui.glass.TabletBack
 import java.util.concurrent.Executor
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Send the same Play gesture as a remote, only to the foreground embed. */
-internal fun WebView.playFromControls() {
-    requestFocus()
-    dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
-    dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
-}
-
 /** Only user-selected HTTPS embeds. Never pass credentials to a provider's JS or HTTP auth callbacks. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -47,6 +40,7 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, feed: DiscoveryF
     var via by remember { mutableStateOf(proxy.mode == RouteMode.MANUAL) }
     var failed by remember { mutableStateOf("") }
     val web = remember { runCatching { WebView(ctx) }.getOrNull() }
+    val media = remember(web) { web?.let { WebMediaControls(it) } }
     var custom by remember { mutableStateOf<View?>(null) }
     var callback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     fun closeFullScreen() {
@@ -56,13 +50,13 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, feed: DiscoveryF
         old?.onCustomViewHidden()
     }
     BackHandler(custom != null) { closeFullScreen() }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
+    Column(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { media?.handle(it.nativeKeyEvent) == true }) {
         if (custom == null) Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(16.dp)) {
             TabletBack(action = leave)
-            Copy(title.display.ifBlank { title.name } + if (via) " · Proxy" else "",17,Modifier.weight(1f))
-            if (web != null && url != null) {
-                Pill("Play", Icons.Rounded.PlayArrow, small = true) { web.playFromControls() }
+            Copy(title.display.ifBlank { title.name } + if (via) " · Proxy" else "", 17, Modifier.weight(1f))
+            if (media != null && url != null) {
+                Pill("Play / Pause", Icons.Rounded.PlayArrow, small = true) { media.send(WebCommand.TOGGLE) }
             }
             if (next != null) Pill("Next", Icons.Rounded.SkipNext, small = true, action = next)
             if (!via && proxy.address.isNotEmpty()) Pill("Try proxy",Icons.Rounded.Refresh,small=true) {
@@ -80,7 +74,11 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, feed: DiscoveryF
                 AndroidView(factory = { player }, modifier = Modifier.fillMaxSize().background(Color.Black))
             }
         }
-        LifecycleStartEffect(web) { web.onResume(); onStopOrDispose { web.onPause() } }
+        LifecycleStartEffect(web) {
+            web.onResume()
+            media?.start()
+            onStopOrDispose { media?.stop(); web.onPause() }
+        }
         DisposableEffect(web) {
             web.settings.apply {
                 allowFileAccess=false
@@ -91,8 +89,11 @@ internal fun EmbeddedPlayer(proxy: ProxySettings, title: Title, feed: DiscoveryF
                 javaScriptEnabled=true
                 domStorageEnabled=feed != null
                 setGeolocationEnabled(false)
-                mediaPlaybackRequiresUserGesture=true
+                // This WebView is created only after choosing an episode. Fire OS decides the
+                // iframe's media policy at page creation, before a remote can send Resume.
+                mediaPlaybackRequiresUserGesture = feed != DiscoveryFeed.REANIME
             }
+            media?.installFrameControls()
             web.webChromeClient = object : WebChromeClient() {
                 override fun onShowCustomView(view: View, cb: CustomViewCallback) {
                     if (custom != null) { cb.onCustomViewHidden(); return }

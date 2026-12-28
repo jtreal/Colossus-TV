@@ -31,10 +31,12 @@ import okhttp3.OkHttpClient
 
 sealed interface SyncProgress {
     data class Channels(val count: Int) : SyncProgress
-    data class Guide(val programmes: Int) : SyncProgress
+    data class Guide(val programmes: Int, val percent: Int? = null, val queued: Boolean = false) : SyncProgress
     data class Failed(val message: String) : SyncProgress
-    data object Done : SyncProgress
+    data class Done(val guide: GuideOutcome) : SyncProgress
 }
+
+enum class GuideOutcome { READY, NO_SOURCE, FAILED, EMPTY, UNMATCHED }
 
 class PlaylistRepository(
     private val db: TiviateDatabase,
@@ -81,9 +83,6 @@ class PlaylistRepository(
 
     suspend fun addM3uFile(name: String, uri: String, epgUrl: String?): Long =
         db.playlists().insert(PlaylistEntity(name = name, type = PlaylistType.M3U_FILE, url = uri, epgUrl = epgUrl.blankToNull()))
-
-    /** Welcome → "Try free demo channels": the open movies in assets/demo.m3u, removed like any playlist. */
-    suspend fun addDemo(name: String): Long = addM3uFile(name, DEMO_URI, null)
 
     /** [backups]: the provider's other addresses, as typed ([app.tiviate.core.xtream.XtreamServers.parse]). */
     suspend fun addXtream(name: String, creds: XtreamCredentials, preferHls: Boolean, userAgent: String? = null, backups: String? = null): Long =
@@ -189,21 +188,47 @@ class PlaylistRepository(
     }
 
     /** Playlist first, then its guide. Guide failures are recorded per source and never fail the playlist. */
-    fun sync(playlistId: Long): Flow<SyncProgress> = channelFlow {
-        send(SyncProgress.Channels(0))
-        try {
-            syncLock.withLock { playlistSyncer.sync(playlistId) { trySend(SyncProgress.Channels(it)) } }
-            send(SyncProgress.Guide(0))
-            guideLock.withLock { epgSyncer.syncForPlaylist(playlistId) { trySend(SyncProgress.Guide(it)) } }
-            send(SyncProgress.Done)
-            EventLog.note("Playlist", "$playlistId loaded")
-            syncLibraryLater(playlistId)
+    fun sync(playlistId: Long, guideOnly: Boolean = false): Flow<SyncProgress> = channelFlow {
+        if (!guideOnly) {
+            send(SyncProgress.Channels(0))
+            try {
+                val list = syncLock.withLock { playlistSyncer.sync(playlistId) { trySend(SyncProgress.Channels(it)) } }
+                send(SyncProgress.Channels(list.channels))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                EventLog.note("Playlist", "$playlistId failed: ${e.message ?: e.javaClass.simpleName}")
+                send(SyncProgress.Failed(e.message ?: "Sync failed"))
+                return@channelFlow
+            }
+        }
+        // A scheduled refresh can own the lock when setup starts. Its global counts
+        // are for Settings only. This flow reports just the requested playlist.
+        send(SyncProgress.Guide(0, queued = true))
+        val outcome = try {
+            guideLock.withLock {
+                send(SyncProgress.Guide(0))
+                val guide = epgSyncer.syncForPlaylist(playlistId) {
+                    trySend(SyncProgress.Guide(it, epgSyncer.progress.value?.percent))
+                }
+                // syncForPlaylist returns only after the new generation is visible and channels are linked.
+                when {
+                    guide.okSources == 0 && guide.failedSources == 0 -> GuideOutcome.NO_SOURCE
+                    guide.okSources == 0 -> GuideOutcome.FAILED
+                    guide.programmes == 0 -> GuideOutcome.EMPTY
+                    db.channels().hasCurrentOrUpcomingListings(playlistId, clock()) -> GuideOutcome.READY
+                    else -> GuideOutcome.UNMATCHED
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            EventLog.note("Playlist", "$playlistId failed: ${e.message ?: e.javaClass.simpleName}")
-            send(SyncProgress.Failed(e.message ?: "Sync failed"))
+            EventLog.note("Guide", "$playlistId failed: ${e.javaClass.simpleName}")
+            GuideOutcome.FAILED
         }
+        if (!guideOnly) syncLibraryLater(playlistId)
+        EventLog.note("Playlist", "$playlistId loaded, guide $outcome")
+        send(SyncProgress.Done(outcome))
     }
 
     /** Why a playlist's films or series last failed to load, by playlist. */

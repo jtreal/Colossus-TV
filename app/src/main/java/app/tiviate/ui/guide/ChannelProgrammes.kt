@@ -37,7 +37,6 @@ import app.tiviate.core.catchup.Catchup
 import app.tiviate.data.db.ChannelEntity
 import app.tiviate.data.db.ProgrammeEntity
 import app.tiviate.ui.LocalGraph
-import app.tiviate.ui.components.formatTime
 import app.tiviate.ui.t
 import app.tiviate.ui.theme.Tokens
 
@@ -115,7 +114,7 @@ private fun ProgrammeLine(channel: ChannelEntity, p: ProgrammeEntity, now: Long,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            formatTime(p.startMs), modifier = Modifier.width(56.dp),
+            guideTime(p.startMs), modifier = Modifier.width(56.dp),
             style = TextStyle(color = if (live) Tokens.Cyan else Tokens.TextSecondary, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold),
         )
         if (replay) Icon(Icons.Rounded.History, contentDescription = t("Catch-up"), tint = Tokens.Cyan, modifier = Modifier.size(14.dp))
@@ -139,7 +138,7 @@ private fun ProgrammeLine(channel: ChannelEntity, p: ProgrammeEntity, now: Long,
 @Composable
 internal fun GuideTabs(listView: Boolean, focused: Boolean, onPick: (list: Boolean) -> Unit) {
     Row(
-        Modifier.padding(start = 4.dp, bottom = 6.dp).then(if (focused) Modifier.testTag("guide_tabs_focused") else Modifier),
+        Modifier.then(if (focused) Modifier.testTag("guide_tabs_focused") else Modifier),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((label, list) in listOf(t("TV guide") to false, t("This channel") to true)) {

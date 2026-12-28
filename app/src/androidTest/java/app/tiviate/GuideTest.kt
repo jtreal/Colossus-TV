@@ -114,6 +114,7 @@ class GuideTest {
     /** Reddit (LAUNCHdano, 5 Dec 2026): a smaller video preview leaves more of the guide in view. */
     @Test
     fun aSmallerPreviewLeavesMoreRoomForTheGuide() {
+        runBlocking { graph.settings.update { it.copy(guideSmallPreview = false) } }
         Remote.right()
         rule.waitUntil(5_000) { rule.onAllNodesWithTagExists("guide_preview") }
         rule.waitForIdle()
@@ -141,17 +142,18 @@ class GuideTest {
         org.junit.Assert.assertEquals(app.tiviate.data.FontSize.MEDIUM, runBlocking { graph.settings.settings.first().fontSize })
     }
 
-    /** GitHub #102: with the smaller preview, the programme's picture beside it was bigger than the video itself. */
     @Test
-    fun theProgrammePictureIsNeverBiggerThanTheSmallerPreview() {
+    fun theSmallPreviewHasAnUnframedChannelLogoAndNoTimeRing() {
         runBlocking { graph.settings.update { it.copy(guideSmallPreview = true) } }
         Remote.right()
         rule.waitUntil(5_000) { rule.onAllNodesWithTagExists("guide_preview") }
-        rule.waitUntil(10_000) { rule.onAllNodesWithTagExists("guide_programme_icon") }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTagExists("guide_channel_logo") }
         rule.waitForIdle()
         val video = rule.onNodeWithTag("guide_preview").fetchSemanticsNode().size
-        val picture = rule.onNodeWithTag("guide_programme_icon").fetchSemanticsNode().size
-        org.junit.Assert.assertTrue("picture $picture, video $video", picture.width <= video.width + 1)
+        val logo = rule.onNodeWithTag("guide_channel_logo").fetchSemanticsNode().size
+        org.junit.Assert.assertTrue("logo $logo, video $video", logo.width <= video.width && logo.height <= video.height)
+        org.junit.Assert.assertFalse(rule.onAllNodesWithTagExists("guide_time_ring"))
+        org.junit.Assert.assertFalse(rule.onAllNodesWithTagExists("guide_programme_icon"))
     }
 
     @Test

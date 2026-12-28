@@ -72,6 +72,9 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
     private val loadedFrom = HashMap<String, Long>()
     private val loadedTo = HashMap<String, Long>()
 
+    /** A retained ViewModel must not publish the old initial row while reopening the guide. */
+    fun leavingForPlayer() { _ready.value = false }
+
     /** Called each time the guide opens: picks up the active playlist, group and playing channel. */
     fun open(requestedGroup: Category? = null) {
         _ready.value = false
@@ -82,15 +85,26 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
             _category.value = if (settings.favoritesOnly) Category.Favorites else requestedGroup ?: repo.restoreGroup(pid, settings.lastGroup)
             savedGroup = settings.lastGroup
             _playlist.value = p
-            // Nothing starts by itself: the guide opens on the playing channel, or the last watched one; OK plays it.
-            val focusOn = graph.player.current.value ?: settings.lastChannelKey?.let { repo.byKey(pid, it) }
-            // Played from Search or Sports, the channel can be in another group than the one the guide reopens on (owner,
-            // 15 Dec: Back from a news channel showed Movies' first row): the guide opens on its own group then, else on All.
-            if (requestedGroup == null && focusOn != null && focusOn.playlistId == pid && !settings.favoritesOnly && !repo.contains(pid, _category.value, focusOn)) {
-                val own = focusOn.groupName?.takeIf { it.isNotBlank() }?.let { Category.Group(it) }
-                listOfNotNull(own, Category.All).firstOrNull { repo.contains(pid, it, focusOn) }?.let { _category.value = it }
+            // A saved channel can belong to a different group after Search or Sports.
+            // Avoid loading all channel IDs twice to test membership and then find its row.
+            val focusOn = if (requestedGroup != null) null else
+                graph.player.current.value ?: settings.lastChannelKey?.let { repo.byKey(pid, it) }
+            initialRow = 0
+            if (focusOn != null) {
+                val start = _category.value
+                val candidates = if (focusOn.playlistId != pid || settings.favoritesOnly) listOf(start) else {
+                    val own = focusOn.groupName?.takeIf { it.isNotBlank() }?.let { Category.Group(it) }
+                    listOfNotNull(start, own, Category.All).distinct()
+                }
+                for (group in candidates) {
+                    val row = repo.indexInGroup(pid, group, focusOn)
+                    if (row >= 0) {
+                        _category.value = group
+                        initialRow = row
+                        break
+                    }
+                }
             }
-            initialRow = focusOn?.takeIf { requestedGroup == null }?.let { repo.positionOf(pid, _category.value, it) } ?: 0
             // Guide about to run out (provider publishes day by day): fetch it again in the background.
             graph.appScope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.playlists.refreshGuideIfRunningOut(pid) }
             _ready.value = true
@@ -141,18 +155,6 @@ class GuideViewModel(private val graph: AppGraph) : ViewModel() {
         if (g == savedGroup) return
         savedGroup = g
         viewModelScope.launch { graph.settings.update { it.copy(lastGroup = g) } }
-    }
-
-    private val prefetched = mutableSetOf<Long>()
-
-    /** Logos of this playlist's channels, fetched in the background once per run. */
-    fun prefetchLogos(context: android.content.Context, sizePx: Int) {
-        val pid = _playlist.value?.id ?: return
-        if (!prefetched.add(pid)) return
-        viewModelScope.launch {
-            val channels = repo.list(pid, Category.All).take(600)
-            app.tiviate.ui.components.prefetchLogos(context, channels, sizePx)
-        }
     }
 
     /** The channel's own playlist (Favorites from all playlists lists other playlists' channels too). */

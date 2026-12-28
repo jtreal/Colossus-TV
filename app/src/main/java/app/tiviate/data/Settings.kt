@@ -2,6 +2,7 @@
 package app.tiviate.data
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -315,7 +316,8 @@ data class AppSettings(
     /** TV guide drawn over the full-screen video (instead of the preview window). */
     val guideOverlay: Boolean = false,
     /** A smaller video preview at the top of the TV guide, so more of the guide fits (Reddit, 5 Dec 2026). */
-    val guideSmallPreview: Boolean = false,
+    val guideSmallPreview: Boolean = true,
+    val guideStills: Boolean = true,
     /** Channel list with the video in a small window (instead of over the full-screen video). */
     val listPreview: Boolean = false,
     val stayOnList: Boolean = false,
@@ -590,6 +592,7 @@ data class AppSettings(
     /** Guide time per guide channel (an imd-tv idea): "sourceId:xmltvId␟minutes" (␟ = ). */
     val guideOffsets: Set<String> = emptySet(),
     val animations: Boolean = true,
+    val homeParticles: Boolean = false,
     /** UI language tag, null = the TV's language. */
     val language: String? = null,
     val stereoUpmixMode: StereoUpmixMode = StereoUpmixMode.OFF,
@@ -647,15 +650,16 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         }
     }
 
-    /**
-     * Owner (0.7.7): useful features most viewers never find in Settings are on by default. An earlier install saved them
-     * as off with every other setting, so they are turned on there once; one the viewer turns off again stays off.
-     */
+    /** Old builds persisted defaults with every edit. Apply each new default only once. */
     suspend fun turnOnNewDefaults() {
         store.edit { p ->
-            if ((p[DEFAULTS_VERSION] ?: 0) >= 1) return@edit
-            for (key in listOf(SEARCH_FAVORITES_FIRST, SHOW_CATCHUP, PLAIN_NAMES, LOOSE_GUIDE, SPORTS_BEST_QUALITY, HOME_WATCH_NEXT, FILM_SPEED, DOWNLOADS)) p[key] = true
-            p[DEFAULTS_VERSION] = 1
+            val version = p[DEFAULTS_VERSION] ?: 0
+            if (version >= 2) return@edit
+            if (version < 1) {
+                for (key in listOf(SEARCH_FAVORITES_FIRST, SHOW_CATCHUP, PLAIN_NAMES, LOOSE_GUIDE, SPORTS_BEST_QUALITY, HOME_WATCH_NEXT, FILM_SPEED, DOWNLOADS)) p[key] = true
+            }
+            p[GUIDE_SMALL_PREVIEW] = true
+            p[DEFAULTS_VERSION] = 2
         }
     }
 
@@ -738,6 +742,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[OPEN_ON] = next.openPlaylistOn.name
             p[GUIDE_OVERLAY] = next.guideOverlay
             p[GUIDE_SMALL_PREVIEW] = next.guideSmallPreview
+            p[GUIDE_STILLS] = next.guideStills
             p[LIST_PREVIEW] = next.listPreview
             p[STAY_ON_LIST] = next.stayOnList
             p[AUTOPLAY] = next.autoplayDelaySec
@@ -917,6 +922,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[HOME_WATCH_NEXT] = next.homeWatchNext
             p[GUIDE_OFFSETS] = next.guideOffsets
             p[ANIMATIONS] = next.animations
+            p[HOME_PARTICLES] = next.homeParticles
             p.setOrRemove(LANGUAGE, next.language)
         }
     }
@@ -995,7 +1001,8 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         playlistUpdate = enumOr(p[PLAYLIST_UPDATE], PlaylistUpdate.DAILY),
         openPlaylistOn = enumOr(p[OPEN_ON], OpenOn.ALL),
         guideOverlay = p[GUIDE_OVERLAY] ?: false,
-        guideSmallPreview = p[GUIDE_SMALL_PREVIEW] ?: false,
+        guideSmallPreview = p[GUIDE_SMALL_PREVIEW] ?: true,
+        guideStills = p[GUIDE_STILLS] ?: true,
         listPreview = p[LIST_PREVIEW] ?: false,
         stayOnList = p[STAY_ON_LIST] ?: false,
         autoplayDelaySec = p[AUTOPLAY] ?: 0,
@@ -1156,6 +1163,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         homeWatchNext = p[HOME_WATCH_NEXT] ?: true,
         guideOffsets = p[GUIDE_OFFSETS] ?: emptySet(),
         animations = p[ANIMATIONS] ?: true,
+        homeParticles = p[HOME_PARTICLES] ?: false,
         language = p[LANGUAGE],
         sports = SportsPrefs(
             sportsScores = p[SPORTS_SCORES] ?: false,
@@ -1261,6 +1269,7 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val PLAYLIST_UPDATE = stringPreferencesKey("playlist_update")
         private val OPEN_ON = stringPreferencesKey("open_playlist_on")
         private val GUIDE_OVERLAY = booleanPreferencesKey("guide_overlay")
+        private val GUIDE_STILLS = booleanPreferencesKey("guide_stills")
         private val GUIDE_SMALL_PREVIEW = booleanPreferencesKey("guide_small_preview")
         private val LIST_PREVIEW = booleanPreferencesKey("list_preview")
         private val STAY_ON_LIST = booleanPreferencesKey("stay_on_list")
@@ -1462,8 +1471,17 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val GUIDE_ID_ONLY = booleanPreferencesKey("guide_id_only")
         private val HOME_WATCH_NEXT = booleanPreferencesKey("home_watch_next")
         private val GUIDE_OFFSETS = stringSetPreferencesKey("guide_channel_offsets")
+        private val HOME_PARTICLES = booleanPreferencesKey("home_particles")
         private val ANIMATIONS = booleanPreferencesKey("animations")
         private val LANGUAGE = stringPreferencesKey("language")
+
+        /** Same preference mapping as the app, with no file or shared state. */
+        internal fun temporary(): SettingsStore = SettingsStore(object : DataStore<Preferences> {
+            private val lock = kotlinx.coroutines.sync.Mutex()
+            override val data = kotlinx.coroutines.flow.MutableStateFlow(androidx.datastore.preferences.core.emptyPreferences())
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+                lock.withLock { transform(data.value).toPreferences().also { data.value = it } }
+        })
 
         fun create(context: Context): SettingsStore = forFile(context.preferencesDataStoreFile("settings"))
 
